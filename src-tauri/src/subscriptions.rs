@@ -530,6 +530,11 @@ fn explain(mut err: ApiError, sub: &Subscription) -> ApiError {
         let message = err.message.split("; please report this issue").next().unwrap_or_default().trim_end();
         let stop = if message.ends_with('.') { "" } else { "." };
         err.message = format!("{message}{stop} {}", sites::block_help(&site, sub.opts.uses_cookies()));
+    } else if sites::safari_is_closed(&err.message) {
+        err = ApiError::new(
+            "macOS does not let this app read Safari's cookies. In the Download tab, under Browser cookies, choose None or \
+             another browser. If you follow the account already, then copy those settings with Edit.",
+        );
     } else if let Some(link) = unsupported_link(&err.message) {
         err.message = format!(
             "yt-dlp cannot list the videos of this page on {}. Try the link of an account, a channel, a playlist or one video.",

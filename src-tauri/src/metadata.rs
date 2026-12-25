@@ -181,6 +181,11 @@ pub async fn fetch(o: &DownloadOptions, bins: &Binaries) -> ApiResult<Value> {
     let warnings = warnings(&stderr);
     if !out.status.success() {
         let message = last_error(&stderr);
+        if sites::safari_is_closed(message) {
+            return Err(ApiError::new(
+                "macOS does not let this app read Safari's cookies. Under Browser cookies, choose None or another browser.",
+            ));
+        }
         // Logged in, YouTube only offers clients that need a JS runtime; without
         // one yt-dlp sees no formats at all and reports this misleading error.
         if bins.js_runtime.is_none() && o.uses_cookies() && message.contains("Requested format is not available") {
