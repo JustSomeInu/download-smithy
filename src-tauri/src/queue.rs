@@ -1050,10 +1050,6 @@ impl Queue {
                         p.insert("eta".into(), json!(0));
                     }
                 }
-            } else if last_error.as_deref().is_some_and(sites::safari_is_closed) {
-                item.status = Status::Failed;
-                // A retry would use the same browser.
-                item.error = Some("macOS does not let this app read Safari's cookies. Under Browser cookies, choose None or another browser, then add the link again.".into());
             } else {
                 item.status = Status::Failed;
                 item.error = Some(last_error.clone().unwrap_or_else(|| format!("yt-dlp exited with code {code}")));

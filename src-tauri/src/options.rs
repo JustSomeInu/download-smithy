@@ -619,16 +619,33 @@ pub fn parse_extra_flags(raw: &str) -> ApiResult<Vec<String>> {
 impl DownloadOptions {
     /// Whether yt-dlp is given cookies (browser or cookies.txt).
     pub fn uses_cookies(&self) -> bool {
-        self.cookies_browser != CookieBrowser::None || (self.advanced() && !self.adv.cookies_file.trim().is_empty())
+        cookies_browser_arg(self).is_some() || (self.advanced() && !self.adv.cookies_file.trim().is_empty())
     }
 }
 
+/// Whether Safari's cookies can be read. macOS keeps them closed to most apps, and
+/// yt-dlp would then give up on every link. Looks where yt-dlp does.
+pub fn safari_readable(home: &Path) -> bool {
+    let files = ["Library/Cookies", "Library/Containers/com.apple.Safari/Data/Library/Cookies"]
+        .map(|dir| home.join(dir).join("Cookies.binarycookies"));
+    files.iter().find(|f| f.is_file()).is_some_and(|f| std::fs::File::open(f).is_ok())
+}
+
+/// The browser whose cookies yt-dlp gets. Without Safari's it goes on without any:
+/// most videos need none.
 fn cookies_browser_arg(o: &DownloadOptions) -> Option<String> {
     if o.cookies_browser == CookieBrowser::None {
         return None;
     }
     let browser = o.cookies_browser.as_str();
     let mut profile = if o.advanced() { o.adv.cookies_profile.trim() } else { "" };
+    // For Safari, the profile is the path of a cookie file: the user's explicit choice.
+    if o.cookies_browser == CookieBrowser::Safari
+        && profile.is_empty()
+        && !dirs::home_dir().is_some_and(|home| safari_readable(&home))
+    {
+        return None;
+    }
     // Accept both "Profile 1" and "chrome:Profile 1".
     let prefix = format!("{browser}:");
     if profile.len() >= prefix.len() && profile[..prefix.len()].eq_ignore_ascii_case(&prefix) {
@@ -939,6 +956,32 @@ pub fn describe(o: &DownloadOptions) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goes_on_without_the_cookies_of_safari_if_they_are_closed() {
+        let home = std::env::temp_dir().join(format!("ytdlp-gui-safari-{}", std::process::id()));
+        assert!(!safari_readable(&home));
+        let dir = home.join("Library/Containers/com.apple.Safari/Data/Library/Cookies");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Cookies.binarycookies");
+        std::fs::write(&file, "cook").unwrap();
+        assert!(safari_readable(&home));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+            // The administrator may read everything.
+            assert_eq!(safari_readable(&home), std::fs::read(&file).is_ok());
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut o = DownloadOptions { cookies_browser: CookieBrowser::Safari, ..Default::default() };
+            assert!(!o.uses_cookies() && auth_args(&o, false).unwrap().is_empty());
+            o.cookies_browser = CookieBrowser::Firefox;
+            assert!(o.uses_cookies() && auth_args(&o, false).unwrap()[0] == "--cookies-from-browser");
+        }
+    }
 
     #[test]
     fn bilibili_normalization() {

@@ -1124,8 +1124,12 @@ async function takeOpened() {
 
 // ================================================================ cookies & output dir
 
-function updateCookiesHint() {
-  $("cookies-hint").textContent = cookieHint($("cookies-browser").value);
+async function updateCookiesHint() {
+  const browser = $("cookies-browser").value;
+  $("cookies-hint").textContent = cookieHint(browser);
+  if (browser !== "safari" || !(await call("safari_closed").catch(() => false))) return;
+  if ($("cookies-browser").value !== "safari") return; // changed meanwhile
+  $("cookies-hint").textContent = t("macOS does not let this app read Safari's cookies, so it goes on without them. For private or members-only videos, choose another browser.");
 }
 
 $("cookies-browser").addEventListener("change", () => {

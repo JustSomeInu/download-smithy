@@ -260,11 +260,6 @@ pub fn may_be_outdated(error: &str) -> bool {
     (unexpected || refused) && !is_blocked(error)
 }
 
-/// Whether macOS kept yt-dlp from reading Safari's cookies. yt-dlp names only the file.
-pub fn safari_is_closed(error: &str) -> bool {
-    error.contains("not permitted") && error.contains("Cookies.binarycookies")
-}
-
 /// What helps after a block.
 pub fn block_help(site: &str, cookies: bool) -> String {
     if cookies {
@@ -438,15 +433,6 @@ mod tests {
         ] {
             assert!(!may_be_outdated(error), "{error}");
         }
-    }
-
-    #[test]
-    fn cookies_of_safari() {
-        assert!(safari_is_closed(
-            "[Errno 1] Operation not permitted: '/Users/x/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies'"
-        ));
-        assert!(!safari_is_closed("[Errno 1] Operation not permitted: '/Users/x/Downloads/a.mp4'"));
-        assert!(!safari_is_closed("could not find safari cookies database"));
     }
 
     #[test]

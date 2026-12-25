@@ -145,6 +145,12 @@ pub async fn preview(mut opts: DownloadOptions) -> ApiResult<Value> {
     options::preview_command(&opts, &bins)
 }
 
+/// Whether macOS keeps Safari's cookies from the app, which then does without them.
+#[tauri::command]
+pub async fn safari_closed() -> bool {
+    !dirs::home_dir().is_some_and(|home| options::safari_readable(&home))
+}
+
 // ---- queue -----------------------------------------------------------------
 
 #[tauri::command]

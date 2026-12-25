@@ -134,6 +134,7 @@ pub fn run() {
             commands::take_opened,
             commands::fetch_metadata,
             commands::preview,
+            commands::safari_closed,
             commands::get_queue,
             commands::enqueue,
             commands::queue_log,
