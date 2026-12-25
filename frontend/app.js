@@ -25,7 +25,8 @@ const state = {
   checkedLinks: "[]",    // links the "already downloaded" notice was looked up for
 };
 
-const PRESET_NOTES = { best: N("max"), "1080p": "FHD", "720p": "HD", "480p": "SD", audio: N("audio") };
+const PRESET_NOTES = { best: N("max"), "1080p": "FHD", "720p": "HD", "480p": "SD", audio: N("audio"), music: N("with cover") };
+const isAudio = (preset) => preset === "audio" || preset === "music";
 
 const VIDEO_CODECS = {
   auto: N("Automatic – best version of the site"),
@@ -304,10 +305,13 @@ function codecOptions(select, names = VIDEO_CODECS, offered = state.codecs.video
 }
 
 function selectPreset(id) {
+  // Music takes whole albums and playlists from a link.
+  const other = (state.preset === "music") !== (id === "music");
   state.preset = id;
   setSegmented($("presets"), id);
   updateDependents();
   schedulePreview();
+  if (other && (state.blockedUrl || state.meta?.is_playlist)) refetchIfNeeded();
 }
 
 function applyConfig(cfg) {
@@ -550,10 +554,14 @@ $("template-reset").addEventListener("click", () => {
 /** Enable/disable controls that only apply in some combinations. */
 function updateDependents() {
   const adv = collectAdvanced();
-  const audio = state.preset === "audio";
+  const audio = isAudio(state.preset);
+  const music = state.preset === "music";
   show($("video-codec-field"), !audio);
   show($("video-codec-hint"), $("video-codec").value !== "auto");
   show($("audio-format-field"), audio);
+  show($("music-hint"), music);
+  show($("channel-folders").closest(".field"), !music);
+  $("output-template").disabled = $("template-preset").disabled = music;
   $("audio-codec-field").classList.toggle("is-disabled", audio);
   $("audio-codec-note").textContent = audio ? t("not for Audio Only") : "";
   document.querySelector('[data-setting="container"]').closest(".field").classList.toggle("is-disabled", audio);
@@ -606,13 +614,10 @@ function payload() {
     base.clip_end = timeField("clip-end");
     base.clip_exact = $("clip-exact").checked;
   }
+  const adv = state.mode === "advanced" ? collectAdvanced() : {};
+  if (adv.playlist || pickerVisible()) base.playlist_items = $("playlist-items").value.trim();
   if (state.mode !== "advanced") return base;
-  return {
-    ...base,
-    ...collectAdvanced(),
-    format_id: $("format-id").value,
-    playlist_items: $("playlist-items").value.trim(),
-  };
+  return { ...base, ...adv, format_id: $("format-id").value };
 }
 
 // ================================================================ command preview

@@ -848,3 +848,54 @@ fn a_restored_backup_brings_no_old_videos_and_changes_nobody() {
     assert_eq!(new_ids(&a), ["e", "d"]);
     assert_eq!(load(&tmp.path().join("empty.json")).len(), 2, "saved");
 }
+
+/// Needs yt-dlp, ffmpeg and ffprobe on PATH: `cargo test -- --ignored`.
+#[test]
+#[ignore = "runs the installed yt-dlp and ffmpeg against a local server"]
+fn real_ytdlp_saves_an_album() {
+    tauri::async_runtime::block_on(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let web = tmp.path().join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"])
+            .arg(web.join("one.m4a"))
+            .status();
+        assert!(made.unwrap().success());
+        std::fs::copy(web.join("one.m4a"), web.join("two.m4a")).unwrap();
+        let port = serve(web.clone());
+        let item = |title: &str, file: &str| format!("<item><title>{title}</title><guid>{file}</guid><enclosure url=\"http://127.0.0.1:{port}/{file}.m4a\"/></item>");
+        let feed = format!(
+            "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>Album - Best/of</title>{}{}</channel></rss>",
+            item("The Foos - One", "one"),
+            item("The Foos – Two", "two")
+        );
+        std::fs::write(web.join("album.xml"), feed).unwrap();
+        let bins = binaries::get(false).await;
+        let queue = Queue::start(Box::new(|_, _| {}), None, None, Box::new(|w| w.gate(&chrono::Local::now())));
+        let out = tmp.path().join("out");
+        let get = |file: &str| DownloadOptions {
+            url: format!("http://127.0.0.1:{port}/{file}"),
+            output_dir: out.to_string_lossy().into_owned(),
+            preset: Preset::Music,
+            ..Default::default()
+        };
+        let looked_up = metadata::fetch(&get("album.xml"), &bins).await.unwrap();
+        assert_eq!((&looked_up["is_playlist"], &looked_up["entry_count"]), (&json!(true), &json!(2)));
+        queue.add(get("album.xml"), None, None, &bins).unwrap();
+        queue.add(get("one.m4a"), None, None, &bins).unwrap();
+        let done = || queue.snapshot()["items"].as_array().unwrap().iter().all(|i| ["completed", "failed"].contains(&i["status"].as_str().unwrap()));
+        until("the album", done).await;
+        let items = queue.snapshot()["items"].clone();
+        let files: Vec<&str> = items[0]["filepaths"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
+        let folder = out.join("The Foos").join("Best⧸of");
+        assert_eq!(files, [folder.join("01 - One.mp3").to_str().unwrap(), folder.join("02 - Two.mp3").to_str().unwrap()], "{items}");
+        assert_eq!(items[1]["filepaths"], json!([out.join("Unknown artist").join("one.mp3")]), "{items}");
+        let tags = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "format_tags", "-of", "json", files[1]]).output();
+        let tags: Value = serde_json::from_slice(&tags.unwrap().stdout).unwrap();
+        let tags = &tags["format"]["tags"];
+        for (key, value) in [("title", "Two"), ("artist", "The Foos"), ("album", "Best/of"), ("album_artist", "The Foos"), ("track", "2")] {
+            assert_eq!(tags[key], value, "{key}: {tags}");
+        }
+    });
+}

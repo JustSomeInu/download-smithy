@@ -8,6 +8,7 @@
 
 - Works with the sites [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. yt-dlp, ffmpeg and deno come with the app.
 - Videos up to the best quality, or only the sound, with the codec of your choice.
+- Music with cover and details, sorted by artist and album.
 - Several links at once, playlists, or only a part of a video.
 - Follows accounts and lists or downloads their new videos, all or only those that match your rules.
 - One folder per channel, downloads only at night, and a searchable history.
@@ -74,6 +75,13 @@ If the site offers the video in that codec at the best resolution your quality a
 downloaded as it is. If not, it is converted afterwards, which takes longer; the resolution
 stays the same. Should converting fail, the downloaded file is kept. With Audio Only the list
 offers audio formats instead. The codec of the sound in videos is in Advanced.
+
+### Music
+
+**Music** saves the sound as `Artist/Album/01 - Title`, with a square cover, title, artist, album, track
+number and year in the file. The link of an album or playlist saves all of its songs. What the site does
+not say is taken from a title such as "Artist - Title", the channel and the name of the playlist. Single
+songs without an album are in the artist's folder.
 
 ### One folder per channel
 

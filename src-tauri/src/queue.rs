@@ -1176,7 +1176,7 @@ impl Queue {
     fn handle_line(&self, id: &str, line: &str, last_error: &mut Option<String>) {
         let mut g = self.lock();
         let Some(item) = g.items.get_mut(id) else { return };
-        let single = !item.opts.is_playlist();
+        let single = !item.opts.is_playlist() && !item.is_list;
 
         if let Some((progress, title)) = parse_progress(line) {
             let mut changed = false;
@@ -1237,7 +1237,9 @@ impl Queue {
             if let Some(video) = item.current_video.clone().filter(|v| !item.videos.contains(v)) {
                 item.videos.push(video);
             }
-            item.filepaths.push(path.to_string());
+            // A song without an album leaves an empty folder name in the path.
+            let path: PathBuf = Path::new(path).components().collect();
+            item.filepaths.push(path.to_string_lossy().into_owned());
             self.emit_item(item);
             return;
         }

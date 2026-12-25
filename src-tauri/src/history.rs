@@ -185,11 +185,11 @@ impl History {
     /// the same kind (audio or video) as `preset`.
     pub fn downloaded(&self, videos: &[Vec<String>], preset: Preset) -> Vec<bool> {
         let g = self.lock();
-        let audio = preset == Preset::Audio;
+        let audio = preset.is_audio();
         let keys: std::collections::HashSet<String> = g
             .records
             .iter()
-            .filter(|r| (r.opts.preset == Preset::Audio) == audio && matches!(r.opts.clip(), Ok(None)))
+            .filter(|r| r.opts.preset.is_audio() == audio && matches!(r.opts.clip(), Ok(None)))
             .flat_map(|r| r.videos.iter().cloned().chain([links::link_key(&r.opts.url, r.opts.is_playlist())]))
             .collect();
         videos.iter().map(|v| v.iter().any(|k| keys.contains(k))).collect()

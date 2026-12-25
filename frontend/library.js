@@ -112,7 +112,7 @@ function wireSub(entry) {
   const id = entry.data.id;
   presetOptions(form.elements.preset);
   codecOptions(form.elements.codec);
-  const codecShown = () => show(form.querySelector(".s-codec"), form.elements.preset.value !== "audio");
+  const codecShown = () => show(form.querySelector(".s-codec"), !isAudio(form.elements.preset.value));
   form.elements.preset.addEventListener("change", codecShown);
 
   const setOpen = (open) => {
@@ -398,7 +398,7 @@ function fillSubscriptionUrl(url) {
 
 $("sub-url").addEventListener("input", () => { show($("sub-error"), false); updateSubForm(); });
 $("sub-add-cancel").addEventListener("click", () => call("cancel_add_subscription").catch(() => {}));
-const subCodecShown = () => show($("sub-codec-field"), $("sub-preset").value !== "audio");
+const subCodecShown = () => show($("sub-codec-field"), !isAudio($("sub-preset").value));
 $("sub-preset").addEventListener("change", subCodecShown);
 $("sub-form").addEventListener("submit", async (e) => {
   e.preventDefault();

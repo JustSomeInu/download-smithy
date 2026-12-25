@@ -485,4 +485,9 @@ const DE = {
   "The rules for titles are too long": "Die Regeln für Titel sind zu lang",
   "The shortest length is above the longest": "Die kürzeste Länge liegt über der größten",
   "Videos whose title or length is unknown are not downloaded automatically, because of the rules.": "Videos mit unbekanntem Titel oder unbekannter Länge werden wegen der Regeln nicht automatisch heruntergeladen.",
+
+  // Music
+  "Music": "Musik",
+  "with cover": "mit Cover",
+  "Saved as Artist / Album / 01 - Title, with cover, artist, album and year as far as the site names them. The link of an album or playlist saves all of its songs.": "Gespeichert als Interpret / Album / 01 - Titel, mit Cover, Interpret, Album und Jahr, soweit die Website sie nennt. Der Link eines Albums oder einer Playlist speichert alle Titel daraus.",
 };

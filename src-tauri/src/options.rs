@@ -23,6 +23,33 @@ const CHANNEL_NAME: &str = r"%(channel,uploader|)s:^[\s.]*(?P<gui_channel>[^\s.]
 pub const DEFAULT_TEMPLATE: &str = "%(title)s [%(id)s].%(ext)s";
 pub const DEFAULT_SUB_LANGS: &str = "en.*";
 
+/// Music: an album is a folder in the artist's folder; single songs are in the
+/// artist's folder. A name that ends in "_id" may be empty in yt-dlp.
+const MUSIC_TEMPLATE: &str = "%(gui_artist_id|Unknown artist).100B/%(gui_album_id|).100B/%(meta_track&{:0>2} - |)s%(meta_title,title).150B.%(ext)s";
+/// Music: `--parse-metadata` for what sites leave out. "meta_…" goes into the file.
+/// A rule that does not match changes nothing. "&/" marks a field that is there.
+const MUSIC_FIELDS: [&str; 11] = [
+    // "Artist - Title", unless the site names the artist.
+    r"%(artist&/|)s%(title)s:^(?!\d+\s+[-–—])(?P<gui_by>[^/].*?)\s+[-–—]\s+(?P<gui_song>.+)$",
+    r"%(artist,creator,gui_by,uploader,channel,playlist_uploader|)s:^\s*(?P<meta_artist>.+?)(?: - Topic)?\s*$",
+    r"%(track,gui_song,title)s:(?P<meta_title>.+)",
+    r"%(album,playlist_title|)s:^\s*(?:Album - )?(?P<meta_album>.+?)\s*$",
+    // A playlist without album names belongs together, so its owner is the album artist.
+    r"%(album&/|)s%(playlist_uploader,playlist_channel|)s:^(?P<gui_owner>[^/].*?)(?: - Topic)?\s*$",
+    r"%(album_artist,gui_owner,artists.0,meta_artist|)s:(?P<meta_album_artist>.+)",
+    r"%(track_number|)s:^0*(?P<meta_track>[1-9]\d*)$",
+    // The place in the playlist, unless it is a mix of several albums.
+    r"%(track_number&-|)s%(album|)s/%(playlist_title)s/%(playlist_index|)s:^(?P<gui_al>[^-].*|)/.*(?P=gui_al).*/0*(?P<meta_track>[1-9]\d*)$",
+    r"%(release_year,release_date,upload_date|)s:^(?P<meta_date>\d{4})",
+    // Folder names without dots and spaces at their ends, as in CHANNEL_NAME.
+    r"%(meta_album_artist|)s:^[\s.]*(?P<gui_artist_id>[^\s.](?:.*[^\s.])?)[\s.]*$",
+    r"%(meta_album|)s:^[\s.]*(?P<gui_album_id>[^\s.](?:.*[^\s.])?)[\s.]*$",
+];
+/// Covers are cut to a square while they are converted. yt-dlp skips a picture that
+/// has the wanted format already, so jpg becomes png.
+const COVER_FORMAT: &str = "jpg>png/jpg";
+const COVER_CROP: &str = r"ThumbnailsConvertor+ffmpeg_o:-vf 'crop=min(iw\,ih):min(iw\,ih)'";
+
 /// Extra-flag options that run arbitrary commands or load code. Blocked even
 /// though we never use a shell: they would let a stray request execute programs.
 const BLOCKED_FLAGS: [&str; 4] = ["--exec", "--exec-before-download", "--netrc-cmd", "--plugin-dirs"];
@@ -50,6 +77,8 @@ macro_rules! string_enum {
 
 string_enum!(Preset, default = Best, {
     Best => "best", P1080 => "1080p", P720 => "720p", P480 => "480p", Audio => "audio",
+    // The sound with cover and details, sorted by artist and album.
+    Music => "music",
 });
 string_enum!(Language, default = Auto, { Auto => "auto", En => "en", De => "de" });
 string_enum!(View, default = Download, { Download => "download", Subs => "subs", History => "history" });
@@ -80,7 +109,12 @@ impl Preset {
             Preset::P720 => "720p",
             Preset::P480 => "480p",
             Preset::Audio => "Audio Only",
+            Preset::Music => "Music",
         }
+    }
+
+    pub fn is_audio(self) -> bool {
+        matches!(self, Preset::Audio | Preset::Music)
     }
 
     pub fn format(self) -> &'static str {
@@ -89,7 +123,7 @@ impl Preset {
             Preset::P1080 => "bv*[height<=1080]+ba/b[height<=1080]/b",
             Preset::P720 => "bv*[height<=720]+ba/b[height<=720]/b",
             Preset::P480 => "bv*[height<=480]+ba/b[height<=480]/b",
-            Preset::Audio => "ba/b",
+            Preset::Audio | Preset::Music => "ba/b",
         }
     }
 }
@@ -265,6 +299,12 @@ impl DownloadOptions {
         self.advanced() && self.adv.playlist
     }
 
+    /// Whether the link of an album or playlist means all of its songs. A video's
+    /// link that also names a list still means the one video.
+    pub fn takes_lists(&self) -> bool {
+        self.is_playlist() || (self.preset == Preset::Music && !self.single_only)
+    }
+
     pub fn validate(&mut self) -> ApiResult<()> {
         self.url = single_line("url", &self.url, 4000)?;
         self.output_dir = single_line("output_dir", &self.output_dir, 4000)?;
@@ -306,7 +346,7 @@ impl DownloadOptions {
             false => (AudioCodec::Auto, Container::Mp4),
         };
         let chosen = self.video_codec != VideoCodec::Auto || audio != AudioCodec::Auto;
-        (chosen && self.preset != Preset::Audio && !self.formats_by_flags())
+        (chosen && !self.preset.is_audio() && !self.formats_by_flags())
             .then(|| Target::new(self.video_codec, audio, container))
     }
 
@@ -707,16 +747,16 @@ pub fn build_user_args(o: &DownloadOptions, output_dir: &str, check: bool, bins:
     let mut args = bins.tool_args();
     let s = |v: &str| v.to_string();
 
-    if adv && a.playlist {
-        args.push(s("--yes-playlist"));
-        if !o.playlist_items.is_empty() {
-            args.extend([s("--playlist-items"), o.playlist_items.clone()]);
-        }
-    } else {
-        args.push(s("--no-playlist"));
+    let music = o.preset == Preset::Music;
+    args.push(s(if o.is_playlist() { "--yes-playlist" } else { "--no-playlist" }));
+    if o.takes_lists() && !o.playlist_items.is_empty() {
+        args.extend([s("--playlist-items"), o.playlist_items.clone()]);
     }
 
-    let template = if !adv {
+    let template = if music {
+        args.extend(MUSIC_FIELDS.iter().flat_map(|rule| [s("--parse-metadata"), s(rule)]));
+        MUSIC_TEMPLATE
+    } else if !adv {
         SIMPLE_TEMPLATE
     } else if a.output_template.is_empty() {
         DEFAULT_TEMPLATE
@@ -728,7 +768,7 @@ pub fn build_user_args(o: &DownloadOptions, output_dir: &str, check: bool, bins:
     if let Some(target) = &target {
         template = with_note(&template, &target.label());
     }
-    if o.channel_folders {
+    if o.channel_folders && !music {
         let sorted = in_channel_folder(&template);
         if sorted != template {
             args.extend([s("--parse-metadata"), s(CHANNEL_NAME)]);
@@ -750,7 +790,7 @@ pub fn build_user_args(o: &DownloadOptions, output_dir: &str, check: bool, bins:
         }
     }
 
-    let audio_only = o.preset == Preset::Audio;
+    let audio_only = o.preset.is_audio();
     if audio_only {
         let format = a.audio_format.as_str();
         args.extend([s("-x"), s("--audio-format"), s(format), s("--audio-quality"), s("0")]);
@@ -762,14 +802,21 @@ pub fn build_user_args(o: &DownloadOptions, output_dir: &str, check: bool, bins:
         }
     }
 
+    if music {
+        args.extend([s("--embed-metadata"), s("--embed-thumbnail")]);
+        if !(adv && a.embed_chapters) || clip.is_some() {
+            args.push(s("--no-embed-chapters"));
+        }
+        args.extend([s("--convert-thumbnails"), s(COVER_FORMAT), s("--ppa"), s(COVER_CROP)]);
+    }
     if adv {
-        if a.embed_metadata {
+        if a.embed_metadata && !music {
             args.push(s("--embed-metadata"));
             if clip.is_some() {
                 args.push(s("--no-embed-chapters")); // --embed-metadata implies them
             }
         }
-        if a.embed_thumbnail {
+        if a.embed_thumbnail && !music {
             args.push(s("--embed-thumbnail"));
         }
         // yt-dlp does not shift chapters, subtitles or SponsorBlock segments to
@@ -883,17 +930,17 @@ pub fn preview_command(o: &DownloadOptions, bins: &Binaries) -> ApiResult<Value>
         if !a.cookies_file.trim().is_empty() && !expand(&a.cookies_file).is_file() {
             warnings.push("Cookies file not found");
         }
-        if a.embed_thumbnail && o.target().map_or(a.container, |t| t.container) == Container::Webm && o.preset != Preset::Audio {
+        if a.embed_thumbnail && o.target().map_or(a.container, |t| t.container) == Container::Webm && !o.preset.is_audio() {
             warnings.push("Thumbnails cannot be embedded in webm");
         }
-        if !o.format_id.is_empty() && o.preset == Preset::Audio {
+        if !o.format_id.is_empty() && o.preset.is_audio() {
             warnings.push("Manual format overrides the Audio Only selection; audio is still extracted");
         }
         if o.clip()?.is_some() && (a.embed_chapters || a.embed_subs || !a.sponsorblock_remove.is_empty()) {
             warnings.push("Chapters, subtitles and SponsorBlock are skipped for clips: their times refer to the full video");
         }
     }
-    if o.preset != Preset::Audio && o.advanced() {
+    if !o.preset.is_audio() && o.advanced() {
         match o.target() {
             Some(t) if o.adv.container != Container::Auto && t.container != o.adv.container => warnings.push(match t.container {
                 Container::Mp4 => "The chosen container cannot hold this codec, so the file becomes mp4",
@@ -926,7 +973,7 @@ pub fn describe(o: &DownloadOptions) -> String {
     } else {
         o.preset.label().to_string()
     }];
-    if o.preset == Preset::Audio {
+    if o.preset.is_audio() {
         parts.push(match a.audio_format {
             AudioFormat::Best => "original".into(),
             other => other.as_str().to_string(),
@@ -947,7 +994,7 @@ pub fn describe(o: &DownloadOptions) -> String {
     if adv && !a.sponsorblock_remove.is_empty() && clip.is_none() {
         parts.push("sponsorblock".into());
     }
-    if adv && a.embed_subs && o.preset != Preset::Audio && clip.is_none() {
+    if adv && a.embed_subs && !o.preset.is_audio() && clip.is_none() {
         parts.push(format!("subs {}", a.sub_langs));
     }
     parts.join(" · ")
@@ -956,6 +1003,36 @@ pub fn describe(o: &DownloadOptions) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_is_sorted_and_labelled() {
+        let mut o = DownloadOptions { preset: Preset::Music, channel_folders: true, ..Default::default() };
+        let args = |o: &DownloadOptions| build_user_args(o, "/out", false, &Binaries::default()).unwrap();
+        let has = |args: &[String], pair: [&str; 2]| args.windows(2).any(|w| w == pair);
+        let simple = args(&o);
+        assert!(has(&simple, ["-o", MUSIC_TEMPLATE]) && has(&simple, ["--audio-format", "mp3"]) && has(&simple, ["-f", "ba/b"]));
+        assert!(has(&simple, ["--convert-thumbnails", COVER_FORMAT]) && has(&simple, ["--ppa", COVER_CROP]));
+        for flag in ["-x", "--no-playlist", "--embed-metadata", "--embed-thumbnail", "--no-embed-chapters"] {
+            assert_eq!(simple.iter().filter(|a| *a == flag).count(), 1, "{flag}");
+        }
+        assert_eq!(simple.iter().filter(|a| *a == "--parse-metadata").count(), MUSIC_FIELDS.len(), "no channel folder");
+        assert!(o.takes_lists() && !o.is_playlist() && o.target().is_none());
+
+        // Ticked songs of an album, and the settings of Advanced.
+        o.playlist_items = "1,3".into();
+        assert!(has(&args(&o), ["--playlist-items", "1,3"]));
+        o.mode = Mode::Advanced;
+        o.adv = AdvancedSettings { embed_metadata: true, embed_thumbnail: true, embed_chapters: true, audio_format: AudioFormat::Opus, ..o.adv };
+        let advanced = args(&o);
+        for flag in ["--embed-metadata", "--embed-thumbnail", "--embed-chapters"] {
+            assert_eq!(advanced.iter().filter(|a| *a == flag).count(), 1, "{flag}");
+        }
+        assert!(has(&advanced, ["--audio-format", "opus"]) && has(&advanced, ["-o", MUSIC_TEMPLATE]));
+        assert!(!advanced.contains(&"--no-embed-chapters".into()));
+        // The patterns stay in FROM: yt-dlp splits at the first colon.
+        assert!(MUSIC_FIELDS.iter().all(|rule| rule.split_once(':').is_some_and(|(from, to)| from.ends_with('s') && to.contains("(?P<"))));
+        assert!(!args(&DownloadOptions { preset: Preset::Audio, ..o }).contains(&"--convert-thumbnails".into()));
+    }
 
     #[test]
     fn goes_on_without_the_cookies_of_safari_if_they_are_closed() {

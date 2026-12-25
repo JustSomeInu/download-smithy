@@ -152,16 +152,15 @@ fn entries(info: &Value) -> Vec<Value> {
 
 pub async fn fetch(o: &DownloadOptions, bins: &Binaries) -> ApiResult<Value> {
     let url = options::validate_url(&o.url)?;
-    let playlist = o.is_playlist();
+    let playlist = o.takes_lists();
     let mut args: Vec<String> = vec!["-J".into(), "--no-colors".into()];
     args.extend(bins.tool_args());
+    args.push(if o.is_playlist() { "--yes-playlist".into() } else { "--no-playlist".into() });
     if playlist {
-        args.extend(["--yes-playlist".into(), "--flat-playlist".into()]);
+        args.push("--flat-playlist".into());
         if !o.playlist_items.is_empty() {
             args.extend(["--playlist-items".into(), o.playlist_items.clone()]);
         }
-    } else {
-        args.push("--no-playlist".into());
     }
     args.extend(options::auth_args(o, true)?);
     if o.advanced() {

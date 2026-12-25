@@ -107,7 +107,7 @@ fn messages(code: &str) -> BTreeSet<String> {
     for name in ["block_help", "skipped_lists"] {
         found.extend(find(&format!(r"format!\({TEXT}"), part(name)));
     }
-    found.extend(["Best", "Audio Only"].map(String::from));
+    found.extend(["Best", "Audio Only", "Music"].map(String::from));
     // One has a code and is not shown, the other stands for a version.
     found.retain(|s| s != "Cancelled" && s != "missing");
     found.retain(|s| Regex::new(r"[A-Za-z]{2}").unwrap().is_match(&shape(s).replace("{}", "")));
