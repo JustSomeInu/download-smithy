@@ -12,7 +12,7 @@ TRIPLE="${TARGET_TRIPLE:-$(rustc -vV | sed -n 's/^host: //p')}"
 OUT="src-tauri/binaries"
 DL="build/downloads"
 YTDLP="https://github.com/yt-dlp/yt-dlp/releases/latest/download"
-FFBUILDS="https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download"
+FFBUILDS="https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest"
 # yt-dlp needs a JavaScript runtime for YouTube; with cookies it gets no
 # formats at all without one. deno is the runtime it enables by default.
 DENO="https://github.com/denoland/deno/releases/latest/download"
