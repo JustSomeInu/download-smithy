@@ -90,7 +90,11 @@ function renderSub({ data: d, el }) {
   const settings = el.querySelector(".s-settings");
   settings.textContent = settings.title =
     [summaryText(d.summary), d.cookies !== "none" && t("{browser} cookies", { browser: d.cookies }), d.output_dir].filter(Boolean).join(" · ");
-  subMessage({ el }, tb(d.error || d.note), d.error ? "error" : "warn");
+  const help = d.outdated ? outdatedHelp(d.failed) : null;
+  subMessage({ el }, help ? help.text : tb(d.error || d.note), d.error ? "error" : "warn");
+  const fixBtn = el.querySelector(".s-fix");
+  fixBtn.textContent = help ? help.label : "";
+  show(fixBtn, !!(help && help.label));
   el.querySelector(".row-note").textContent = [
     d.last_checked ? t("Checked {date}", { date: fmtDate(d.last_checked) }) : t("Not checked yet"),
     d.new.length && t("{n} new", { n: d.new.length }),
@@ -145,6 +149,7 @@ function wireSub(entry) {
   });
 
   el.querySelector(".s-check").addEventListener("click", () => startCheck([id]));
+  el.querySelector(".s-fix").addEventListener("click", (e) => updateAndRetry(e.currentTarget, entry.data.failed, () => startCheck([id])));
   el.querySelector(".s-remove").addEventListener("click", async () => {
     try {
       const { title } = entry.data;
@@ -309,7 +314,9 @@ function updateSubsChrome() {
   show($("check-all"), !check.running);
   show($("check-cancel"), check.running);
   $("check-all").disabled = !state.ytdlpOk;
-  for (const { el } of subs.values()) el.querySelector(".s-check").disabled = check.running || !state.ytdlpOk;
+  for (const { el } of subs.values()) {
+    for (const sel of [".s-check", ".s-fix"]) el.querySelector(sel).disabled = check.running || !state.ytdlpOk;
+  }
   updateFollowButtons();
 }
 

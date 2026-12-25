@@ -110,6 +110,9 @@ pub struct Subscription {
     pub last_checked: Option<f64>,
     #[serde(default)]
     pub error: Option<String>,
+    /// When the error came up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<f64>,
     /// Something the user should know about the last check.
     #[serde(default)]
     pub note: Option<String>,
@@ -432,6 +435,7 @@ impl Subscription {
         }
         self.last_checked = Some(now);
         self.error = None;
+        self.failed = None;
         self.waiting = listing.waiting;
         self.truncated = listing.truncated;
         self.note = None;
@@ -662,6 +666,9 @@ impl Subscriptions {
             "new": new,
             "last_checked": s.last_checked,
             "error": s.error,
+            "failed": s.failed.unwrap_or(0.0),
+            // A newer yt-dlp may help, as with a failed download.
+            "outdated": s.error.as_deref().is_some_and(sites::may_be_outdated),
             "note": s.note,
             "waiting": s.waiting,
         })
@@ -721,6 +728,7 @@ impl Subscriptions {
             new: Vec::new(),
             last_checked: Some(queue::now()),
             error: None,
+            failed: None,
             note: None,
             waiting: 0,
             truncated: false,
@@ -1134,6 +1142,7 @@ impl Subscriptions {
     fn set_error(&self, id: &str, message: String) {
         if let Ok(sub) = self.lock().find(id) {
             sub.error = Some(message);
+            sub.failed = Some(queue::now());
         }
         let _ = self.changed(id); // removed meanwhile, or reported by the next save
     }

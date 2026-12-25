@@ -969,7 +969,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o0)).unwrap();
             // The administrator may read everything.
             assert_eq!(safari_readable(&home), std::fs::read(&file).is_ok());
         }

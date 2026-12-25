@@ -24,6 +24,7 @@ fn sub(url: &str, baseline: &[&str], limit: usize) -> Subscription {
         new: Vec::new(),
         last_checked: None,
         error: None,
+        failed: None,
         note: None,
         waiting: 0,
         truncated: base.truncated,
@@ -460,6 +461,26 @@ mod accounts {
             assert!(error(0).contains("(-799): slow down. Bilibili is") && error(0).contains("browser cookies"), "{}", error(0));
             assert!(error(1).starts_with("Not checked."), "{}", error(1));
             assert_eq!(error(2), "");
+        });
+    }
+
+    #[test]
+    fn a_changed_site_asks_for_an_update_until_a_check_works() {
+        run(async {
+            let r = rig("outdated");
+            r.list("1", &["BVa"]);
+            r.video("BVa", "1");
+            r.follow(&space("1"), false).await.unwrap();
+            let before = queue::now();
+            r.fail(&space("1"), "[Bilibili] 1: Unable to extract x; please report this issue on x . Confirm you are on the latest version using  yt-dlp -U");
+            let result = r.check().await;
+            assert_eq!(result["items"][0]["outdated"], true, "{result}");
+            assert!(result["items"][0]["failed"].as_f64().unwrap() >= before);
+            r.fail(&space("1"), "[Bilibili] 1: HTTP Error 404: Not Found");
+            assert_eq!(r.check().await["items"][0]["outdated"], false);
+            r.list("1", &["BVa"]);
+            let result = r.check().await;
+            assert_eq!((&result["items"][0]["outdated"], &result["items"][0]["error"]), (&json!(false), &Value::Null));
         });
     }
 

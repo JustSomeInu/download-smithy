@@ -165,6 +165,7 @@ fn restore(saved: Saved, current: &DownloadOptions) -> ApiResult<Subscription> {
         new,
         last_checked: saved.last_checked,
         error: None,
+        failed: None,
         note: None,
         waiting: 0,
         truncated: saved.truncated,

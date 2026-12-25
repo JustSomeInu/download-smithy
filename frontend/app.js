@@ -430,6 +430,7 @@ function outdatedHelp(failed) {
 
 function renderFixes() {
   for (const entry of state.items.values()) if (entry.data.outdated) renderItem(entry);
+  for (const entry of subs.values()) if (entry.data.outdated) renderSub(entry);
   renderUrlFix();
 }
 
