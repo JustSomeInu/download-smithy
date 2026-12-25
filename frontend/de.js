@@ -468,4 +468,21 @@ const DE = {
   "Open the download page": "Download-Seite öffnen",
   "Tell me about new versions": "Neue Versionen melden",
   "Asks GitHub once at each start. Nothing is installed.": "Fragt bei jedem Start einmal bei GitHub nach. Installiert wird nichts.",
+
+  // Rules of a followed account
+  "{n} left out by the rules": "{n} durch Regeln ausgelassen",
+  "title unknown": "Titel unbekannt",
+  "length unknown": "Länge unbekannt",
+  "Rules: only certain videos": "Regeln: nur bestimmte Videos",
+  "Title contains one of": "Titel enthält eines von",
+  "interview, tutorial": "Interview, Anleitung",
+  "Title contains none of": "Titel enthält nichts davon",
+  "trailer, live": "Trailer, live",
+  "Shortest length in minutes": "Kürzeste Länge in Minuten",
+  "Longest length in minutes": "Größte Länge in Minuten",
+  "Skip Shorts": "Shorts auslassen",
+  "Put commas between words. Other videos are neither listed nor downloaded. If the length cannot be found out, the video is listed, but not downloaded automatically. When the rules change, videos left out before are looked at again.": "Wörter mit Komma trennen. Andere Videos werden weder aufgelistet noch heruntergeladen. Lässt sich die Länge nicht feststellen, wird das Video aufgelistet, aber nicht automatisch heruntergeladen. Nach einer Änderung der Regeln werden ausgelassene Videos neu geprüft.",
+  "The rules for titles are too long": "Die Regeln für Titel sind zu lang",
+  "The shortest length is above the longest": "Die kürzeste Länge liegt über der größten",
+  "Videos whose title or length is unknown are not downloaded automatically, because of the rules.": "Videos mit unbekanntem Titel oder unbekannter Länge werden wegen der Regeln nicht automatisch heruntergeladen.",
 };

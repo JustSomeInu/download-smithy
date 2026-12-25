@@ -11,6 +11,9 @@
 //! the check leaves it alone. What `sites.rs` does not know as a single video is
 //! queued so that yt-dlp refuses to download a whole list.
 //!
+//! Rules (`rules.rs`) say which new videos are wanted. The others count as seen
+//! and are kept in `left_out`, so that changed rules can bring them back.
+//!
 //! Events for the frontend:
 //!   subs:item     full subscription JSON (added or changed)
 //!   subs:removed  {id}
@@ -38,6 +41,10 @@ use crate::sites::{self, Account, Page};
 
 #[path = "backup.rs"]
 mod backup;
+#[path = "rules.rs"]
+mod rules;
+
+use rules::{Rules, Verdict};
 
 /// How many entries a check looks at. A channel lists its newest videos first,
 /// so two pages are plenty; a playlist may grow at either end.
@@ -48,6 +55,8 @@ const OTHER_LIMIT: usize = 200;
 /// downloaded automatically: probably the site changed, not the channel.
 const AUTO_MAX: usize = 20;
 const MAX_SEEN: usize = 5000;
+/// Videos kept that the rules left out, for when the rules change.
+const MAX_LEFT_OUT: usize = 500;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 const KILL_GRACE: Duration = Duration::from_secs(2);
 /// New videos without a title that are looked up per check and account, and how
@@ -125,6 +134,12 @@ pub struct Subscription {
     /// `Page::key` of a YouTube channel, whose link need not contain it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// Which new videos are wanted.
+    #[serde(default)]
+    pub rules: Rules,
+    /// New videos the rules left out, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<Video>,
 }
 
 #[derive(Debug, Default)]
@@ -412,7 +427,7 @@ impl Subscription {
         // A list that is cut off after `limit` entries pulls in older ones when
         // videos are deleted. They show up below everything seen: not news.
         let cut_off = self.truncated || newest_first(&self.url);
-        let mut fresh = Vec::new();
+        let mut fresh: Vec<Video> = Vec::new();
         let mut keys = Vec::new();
         for (i, mut video) in listing.videos.into_iter().enumerate() {
             keys.push(video.key.clone());
@@ -423,6 +438,7 @@ impl Subscription {
             }
         }
         let lost = !seen.is_empty() && last_seen.is_none() && !fresh.is_empty();
+        let mut fresh = self.sort_out(fresh);
 
         // Keys in the current listing go last, so the cap drops others first.
         let current: HashSet<&str> = keys.iter().map(String::as_str).collect();
@@ -440,7 +456,7 @@ impl Subscription {
         self.truncated = listing.truncated;
         self.note = None;
         let mut auto = Vec::new();
-        if lost {
+        if lost && !fresh.is_empty() {
             self.note = Some("None of the videos seen before are listed any more, so check these before downloading.".into());
         } else if self.auto && fresh.len() > AUTO_MAX {
             self.note = Some(format!("{} new videos at once: not downloaded automatically.", fresh.len()));
@@ -455,6 +471,31 @@ impl Subscription {
         fresh.append(&mut self.new);
         self.new = fresh;
         auto
+    }
+
+    fn judge(&self, video: &Video) -> Verdict {
+        self.rules.judge(video, &self.url)
+    }
+
+    /// The videos the rules let through; the others go to `left_out`.
+    fn sort_out(&mut self, videos: Vec<Video>) -> Vec<Video> {
+        let (mut out, kept): (Vec<Video>, Vec<Video>) = videos.into_iter().partition(|v| self.judge(v) == Verdict::Unwanted);
+        out.append(&mut self.left_out);
+        out.truncate(MAX_LEFT_OUT);
+        self.left_out = out;
+        kept
+    }
+
+    /// Other rules: what they left out so far is looked at again.
+    fn set_rules(&mut self, rules: Rules) {
+        if rules == self.rules {
+            return;
+        }
+        self.rules = rules;
+        let mut all = std::mem::take(&mut self.new);
+        all.append(&mut self.left_out);
+        all.sort_by(|a, b| b.found.total_cmp(&a.found));
+        self.new = self.sort_out(all);
     }
 
     fn add_note(&mut self, text: &str) {
@@ -509,6 +550,7 @@ pub struct UpdateRequest {
     pub video_codec: Option<VideoCodec>,
     pub output_dir: Option<String>,
     pub channel_folders: Option<bool>,
+    pub rules: Option<Rules>,
     /// Replaces all download settings before the single ones above apply.
     pub opts: Option<DownloadOptions>,
 }
@@ -517,8 +559,8 @@ pub struct UpdateRequest {
 struct LookUp {
     /// The site turned requests away.
     blocked: bool,
-    /// How many "videos" were lists.
-    lists: usize,
+    /// How many "videos" were lists, or turned out to be unwanted.
+    dropped: usize,
 }
 
 /// The address yt-dlp gave up on.
@@ -647,6 +689,7 @@ impl Subscriptions {
             .map(|(v, downloaded)| {
                 let mut video = json!(v);
                 video["downloaded"] = json!(downloaded);
+                video["unsure"] = json!(s.judge(v) == Verdict::Unknown);
                 video
             })
             .collect();
@@ -671,6 +714,9 @@ impl Subscriptions {
             "outdated": s.error.as_deref().is_some_and(sites::may_be_outdated),
             "note": s.note,
             "waiting": s.waiting,
+            "rules": s.rules,
+            "left_out": s.left_out.len(),
+            "left_out_titles": s.left_out.iter().take(20).map(|v| &v.title).collect::<Vec<_>>(),
         })
     }
 
@@ -733,6 +779,8 @@ impl Subscriptions {
             waiting: 0,
             truncated: false,
             account: None,
+            rules: Rules::default(),
+            left_out: Vec::new(),
         };
         sub.set_opts(req.opts)?;
 
@@ -934,12 +982,19 @@ impl Subscriptions {
         opts.output_dir = req.output_dir.unwrap_or(opts.output_dir);
         opts.channel_folders = req.channel_folders.unwrap_or(opts.channel_folders);
         sub.set_opts(opts)?;
+        let mut rules = req.rules;
+        if let Some(rules) = &mut rules {
+            rules.validate()?;
+        }
         {
             // Only the edited fields: a check may have changed others meanwhile.
             let mut g = self.lock();
             let current = g.find(id)?;
             current.opts = sub.opts;
             current.auto = req.auto.unwrap_or(current.auto);
+            if let Some(rules) = rules {
+                current.set_rules(rules);
+            }
             if let Some(title) = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
                 current.title = title.chars().take(300).collect();
             }
@@ -1121,7 +1176,7 @@ impl Subscriptions {
                     if look.blocked {
                         blocked.insert(site.clone(), sites::block_help(&site, sub.opts.uses_cookies()));
                     }
-                    found += new.saturating_sub(look.lists);
+                    found += new.saturating_sub(look.dropped);
                     queued += if *cancel.borrow() { self.leave(id, &auto) } else { self.start(id, &auto, &bins) };
                 }
             }
@@ -1178,11 +1233,22 @@ impl Subscriptions {
 
     /// Queue the automatic downloads among the new videos.
     fn start(&self, id: &str, auto: &[String], bins: &Binaries) -> usize {
-        // Those that turned out to be for members only wait for the user.
-        let keys: Vec<String> = match self.lock().find(id) {
-            Ok(sub) => sub.new.iter().filter(|v| auto.contains(&v.key) && !v.restricted).map(|v| v.key.clone()).collect(),
-            Err(_) => return 0,
+        // Those that turned out to be for members only wait for the user, and so
+        // do those the rules cannot judge.
+        let (keys, unsure): (Vec<String>, bool) = {
+            let mut g = self.lock();
+            let Ok(sub) = g.find(id) else { return 0 };
+            let ready = || sub.new.iter().filter(|v| auto.contains(&v.key) && !v.restricted);
+            let keys = ready().filter(|v| sub.judge(v) == Verdict::Wanted).map(|v| v.key.clone()).collect();
+            let unsure = ready().any(|v| sub.judge(v) == Verdict::Unknown);
+            if unsure {
+                sub.add_note("Videos whose title or length is unknown are not downloaded automatically, because of the rules.");
+            }
+            (keys, unsure)
         };
+        if unsure {
+            let _ = self.changed(id);
+        }
         if keys.is_empty() {
             return 0;
         }
@@ -1217,7 +1283,7 @@ impl Subscriptions {
     ) -> LookUp {
         let mut result = LookUp::default();
         let Ok(sub) = self.lock().find(id).cloned() else { return result };
-        let mut videos: Vec<&Video> = sub.new.iter().filter(|v| v.untitled() && v.tries < LOOKUP_TRIES).collect();
+        let mut videos: Vec<&Video> = sub.new.iter().filter(|v| (v.untitled() || sub.judge(v) == Verdict::Unknown) && v.tries < LOOKUP_TRIES).collect();
         videos.sort_by_key(|v| !first.contains(&v.key));
         videos.truncate(MAX_LOOKUPS);
         let mut nameless = sub.nameless();
@@ -1241,17 +1307,22 @@ impl Subscriptions {
                     Ok(details) if details.list => {
                         sub.new.retain(|v| v.key != video.key);
                         sub.add_note(&skipped_lists(1, &video.url));
-                        result.lists += 1;
+                        result.dropped += 1;
                     }
                     Ok(details) => {
                         if let Some(v) = sub.new.iter_mut().find(|v| v.key == video.key) {
-                            match details.title {
-                                Some(title) => v.title = title,
-                                None => v.tries += 1,
+                            let lacking = details.title.is_none() || (sub.rules.need_length() && details.duration.is_none());
+                            v.tries += u8::from(lacking);
+                            if let Some(title) = details.title {
+                                v.title = title;
                             }
                             v.duration = details.duration.or(v.duration);
                             v.restricted |= details.restricted;
                         }
+                        let before = sub.new.len();
+                        let new = std::mem::take(&mut sub.new);
+                        sub.new = sub.sort_out(new);
+                        result.dropped += before - sub.new.len();
                         let account = details.account.filter(|a| nameless.as_ref().is_some_and(|p| p.key == a.key));
                         if let Some(account) = account {
                             sub.title = account.name;

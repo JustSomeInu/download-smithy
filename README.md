@@ -9,7 +9,7 @@
 - Works with the sites [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports. yt-dlp, ffmpeg and deno come with the app.
 - Videos up to the best quality, or only the sound, with the codec of your choice.
 - Several links at once, playlists, or only a part of a video.
-- Follows accounts and lists or downloads their new videos.
+- Follows accounts and lists or downloads their new videos, all or only those that match your rules.
 - One folder per channel, downloads only at night, and a searchable history.
 - Speaks English and German.
 

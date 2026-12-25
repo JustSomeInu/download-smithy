@@ -29,6 +29,8 @@ fn sub(url: &str, baseline: &[&str], limit: usize) -> Subscription {
         waiting: 0,
         truncated: base.truncated,
         account: None,
+        rules: Rules::default(),
+        left_out: Vec::new(),
     }
 }
 
@@ -113,6 +115,30 @@ fn automatic_downloads_have_brakes() {
     let info = json!({ "_type": "playlist", "entries": [paid, entry("b"), entry("a")] });
     assert_eq!(s.merge(parse_listing(&info, 60).unwrap(), 1.0), ["youtube:b"]);
     assert_eq!(new_ids(&s), ["p", "b"]);
+}
+
+#[test]
+fn rules_sort_out_new_videos_and_can_be_changed() {
+    let mut s = sub(CHANNEL, &["a"], 60);
+    s.auto = true;
+    s.set_rules(Rules { not_words: "title c".into(), ..Default::default() });
+    assert_eq!(s.merge(listing(&["c", "b", "a"], 60), 1.0), ["youtube:b"]);
+    assert_eq!((new_ids(&s), s.left_out.len()), (vec!["b"], 1));
+    s.merge(listing(&["c", "b", "a"], 60), 2.0);
+    assert_eq!((new_ids(&s), s.left_out.len()), (vec!["b"], 1), "left out once");
+    s.set_rules(Rules { words: "TITLE C".into(), ..Default::default() });
+    assert_eq!((new_ids(&s), s.left_out.len()), (vec!["c"], 1), "both looked at again");
+    s.set_rules(Rules::default());
+    assert_eq!((s.new.len(), s.left_out.len()), (2, 0));
+
+    // The brakes count what is wanted only.
+    let many: Vec<String> = (0..AUTO_MAX + 9).map(|i| format!("n{i}")).chain(["a".to_string()]).collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    let mut s = sub(CHANNEL, &["a"], 60);
+    s.auto = true;
+    s.set_rules(Rules { words: "n20".into(), ..Default::default() });
+    assert_eq!(s.merge(listing(&many, 60), 1.0), ["youtube:n20"]);
+    assert_eq!(s.note, None);
 }
 
 #[test]
@@ -465,6 +491,30 @@ mod accounts {
     }
 
     #[test]
+    fn a_length_the_list_lacks_is_looked_up_and_never_loses_a_video() {
+        run(async {
+            let r = rig("rules");
+            r.list("1", &["BVa"]);
+            r.video("BVa", "1");
+            r.follow(&space("1"), true).await.unwrap();
+            let id = r.subs.snapshot()["items"][0]["id"].as_str().unwrap().to_string();
+            let rules = Rules { min_minutes: Some(1.0), max_minutes: Some(2.0), ..Default::default() };
+            r.subs.update(&id, UpdateRequest { rules: Some(rules), ..Default::default() }).unwrap();
+            r.list("1", &["BVd", "BVc", "BVb", "BVa"]);
+            r.video("BVb", "1");
+            r.answer(&video("BVc"), json!({ "extractor_key": "BiliBili", "id": "BVc", "title": "Long", "duration": 900 }));
+            r.answer(&video("BVd"), json!({ "extractor_key": "BiliBili", "id": "BVd", "title": "No length" }));
+            let result = r.check().await;
+            assert_eq!(r.queued(), [(video("BVb"), json!("Title BVb"))]);
+            let item = &result["items"][0];
+            assert_eq!((item["new"].as_array().unwrap().len(), &item["new"][0]["unsure"]), (1, &json!(true)));
+            assert_eq!((&item["left_out"], &item["left_out_titles"]), (&json!(1), &json!(["Long"])));
+            assert!(item["note"].as_str().unwrap().contains("unknown"), "{item}");
+            assert_eq!(result["check"]["found"], 2);
+        });
+    }
+
+    #[test]
     fn a_changed_site_asks_for_an_update_until_a_check_works() {
         run(async {
             let r = rig("outdated");
@@ -764,6 +814,8 @@ fn a_restored_backup_brings_no_old_videos_and_changes_nobody() {
     a.merge(listing(&["d", "c", "b"], 3), 1.0);
     a.auto = true;
     a.account = Some("youtube:UC1".into());
+    a.set_rules(Rules { not_words: "c,zzz".into(), max_minutes: Some(30.0), ..Default::default() });
+    a.left_out = vec![Video { title: "zzz".into(), ..a.new[0].clone() }];
     let mut b = sub("https://www.youtube.com/playlist?list=PL1", &["x"], 200);
     b.id = "b".into();
     b.opts.preset = Preset::P720;
@@ -791,6 +843,7 @@ fn a_restored_backup_brings_no_old_videos_and_changes_nobody() {
     assert_eq!(empty.restore(&file, &current).unwrap(), (2, 0));
     let mut a = empty.lock().subs[0].clone();
     assert_eq!((new_ids(&a), a.auto), (vec!["d"], true));
+    assert_eq!((a.rules.not_words.as_str(), a.rules.max_minutes, a.left_out.len()), ("c,zzz", Some(30.0), 1));
     assert_eq!(a.merge(listing(&["e", "d", "c"], 3), 2.0), ["youtube:e"]);
     assert_eq!(new_ids(&a), ["e", "d"]);
     assert_eq!(load(&tmp.path().join("empty.json")).len(), 2, "saved");

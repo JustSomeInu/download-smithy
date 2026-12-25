@@ -139,7 +139,7 @@ body.mode-advanced .simple-only { display: none; }
 .is-disabled { opacity: .5; }
 
 /* ---------- inputs & buttons ---------- */
-input[type="url"], input[type="text"] {
+input[type="url"], input[type="text"], input[type="number"] {
   width: 100%;
   background: var(--bg);
   color: var(--text);
@@ -524,6 +524,8 @@ select option:disabled { color: var(--dim); }
 .s-form { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .s-form .field:first-child { margin-top: 0; }
 .s-form .field-label > :is(input, .select-wrap) { display: block; margin-top: 7px; text-transform: none; letter-spacing: 0; }
+.s-rules summary { cursor: pointer; color: var(--muted); }
+.s-rules .field-label { display: block; }
 .grid-sub { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-top: 16px; }
 .grid-sub .field { margin-top: 0; }
 .grid-sub .wide { grid-column: 1 / -1; }

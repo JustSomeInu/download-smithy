@@ -453,6 +453,19 @@
           <label class="chip"><input type="checkbox" name="auto"><span>Download new videos automatically</span></label>
           <label class="chip"><input type="checkbox" name="copy"><span>Copy the Download tab's other settings</span></label>
         </div>
+        <details class="s-rules field">
+          <summary>Rules: only certain videos</summary>
+          <label class="field-label field">Title contains one of<input type="text" name="words" placeholder="interview, tutorial" spellcheck="false"></label>
+          <label class="field-label field">Title contains none of<input type="text" name="not_words" placeholder="trailer, live" spellcheck="false"></label>
+          <div class="grid-2">
+            <label class="field-label">Shortest length in minutes<input type="number" name="min" min="0" step="any"></label>
+            <label class="field-label">Longest length in minutes<input type="number" name="max" min="0" step="any"></label>
+          </div>
+          <div class="field chips s-shorts">
+            <label class="chip"><input type="checkbox" name="shorts"><span>Skip Shorts</span></label>
+          </div>
+          <p class="hint">Put commas between words. Other videos are neither listed nor downloaded. If the length cannot be found out, the video is listed, but not downloaded automatically. When the rules change, videos left out before are looked at again.</p>
+        </details>
         <p class="msg error" role="alert" hidden></p>
         <div class="row-foot">
           <button type="submit" class="btn small">Save</button>

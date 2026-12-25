@@ -99,7 +99,9 @@ function renderSub({ data: d, el }) {
     d.last_checked ? t("Checked {date}", { date: fmtDate(d.last_checked) }) : t("Not checked yet"),
     d.new.length && t("{n} new", { n: d.new.length }),
     d.waiting && t("{n} live or upcoming", { n: d.waiting }),
+    d.left_out && t("{n} left out by the rules", { n: d.left_out }),
   ].filter(Boolean).join(" · ");
+  el.querySelector(".row-note").title = d.left_out ? [...d.left_out_titles, d.left_out > d.left_out_titles.length && "…"].filter(Boolean).join("\n") : "";
 }
 
 function wireSub(entry) {
@@ -129,6 +131,14 @@ function wireSub(entry) {
     form.elements.folders.checked = d.channel_folders;
     form.elements.auto.checked = d.auto;
     form.elements.copy.checked = false;
+    const { rules } = d;
+    form.elements.words.value = rules.words;
+    form.elements.not_words.value = rules.not_words;
+    form.elements.min.value = rules.min_minutes ?? "";
+    form.elements.max.value = rules.max_minutes ?? "";
+    form.elements.shorts.checked = rules.skip_shorts;
+    show(form.querySelector(".s-shorts"), d.site === "YouTube" && !/\/shorts\/?$/.test(d.url));
+    form.querySelector(".s-rules").open = !!(rules.words || rules.not_words || rules.min_minutes || rules.max_minutes || rules.skip_shorts);
     setOpen(true);
     form.elements.title.focus();
   });
@@ -137,6 +147,13 @@ function wireSub(entry) {
     e.preventDefault();
     const f = form.elements;
     const req = { title: f.title.value, preset: f.preset.value, video_codec: f.codec.value, output_dir: f.dir.value.trim(), channel_folders: f.folders.checked, auto: f.auto.checked };
+    req.rules = {
+      words: f.words.value,
+      not_words: f.not_words.value,
+      min_minutes: f.min.valueAsNumber || null,
+      max_minutes: f.max.valueAsNumber || null,
+      skip_shorts: f.shorts.checked,
+    };
     if (f.copy.checked) req.opts = { ...payload(), url: "" };
     try {
       upsertSub(await call("update_subscription", { id, req }));
@@ -192,7 +209,7 @@ function renderGroup(entry) {
       const box = Object.assign(document.createElement("input"), { type: "checkbox", value: v.key });
       box.checked = ticked.has(tickKey(d.id, v));
       const span = (cls, text) => Object.assign(document.createElement("span"), { className: cls, textContent: text });
-      const tags = [v.downloaded && t("downloaded"), v.restricted && t("members only")].filter(Boolean).join(" · ");
+      const tags = [v.downloaded && t("downloaded"), v.restricted && t("members only"), v.unsure && (v.duration ? t("title unknown") : t("length unknown"))].filter(Boolean).join(" · ");
       const label = document.createElement("label");
       label.append(box, span("box", ""), span("name", v.title), span("tag", tags), span("num", v.duration ? fmtDuration(v.duration) : ""));
       label.title = `${v.title}\n${v.url}\n${t("Found {date}", { date: fmtDate(v.found) })}`;

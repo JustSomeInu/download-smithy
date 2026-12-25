@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::Url;
 
-use super::{normalize, Subscription, Video, MAX_SEEN};
+use super::rules::Rules;
+use super::{normalize, Subscription, Video, MAX_LEFT_OUT, MAX_SEEN};
 use crate::error::{ApiError, ApiResult};
 use crate::options::DownloadOptions;
 use crate::sites;
@@ -57,6 +58,10 @@ struct Saved {
     truncated: bool,
     #[serde(default)]
     account: Option<String>,
+    #[serde(default)]
+    rules: Rules,
+    #[serde(default)]
+    left_out: Vec<Video>,
 }
 
 /// The template may name folders, but only below the output folder.
@@ -79,6 +84,21 @@ fn without_login(url: &str) -> String {
     }
 }
 
+fn clean(videos: &[Video]) -> Vec<Video> {
+    videos.iter().cloned().map(|v| Video { url: without_login(&v.url), ..v }).collect()
+}
+
+/// Videos from a file, checked and cut to `max`.
+fn checked(mut videos: Vec<Video>, max: usize) -> ApiResult<Vec<Video>> {
+    videos.truncate(max);
+    for video in &mut videos {
+        video.url = crate::options::validate_url(&video.url)?;
+        video.title = video.title.chars().take(500).collect();
+    }
+    videos.retain(|v| !sites::is_container(v.extractor()));
+    Ok(videos)
+}
+
 pub fn write(subs: &[Subscription]) -> Vec<u8> {
     let accounts: Vec<Saved> = subs
         .iter()
@@ -91,10 +111,12 @@ pub fn write(subs: &[Subscription]) -> Vec<u8> {
                 auto: s.auto,
                 opts: KEPT.iter().filter(kept).map(|k| (k.to_string(), all[*k].clone())).collect(),
                 seen: s.seen.clone(),
-                new: s.new.iter().cloned().map(|v| Video { url: without_login(&v.url), ..v }).collect(),
+                new: clean(&s.new),
                 last_checked: s.last_checked,
                 truncated: s.truncated,
                 account: s.account.clone(),
+                rules: s.rules.clone(),
+                left_out: clean(&s.left_out),
             }
         })
         .collect();
@@ -146,13 +168,8 @@ fn restore(saved: Saved, current: &DownloadOptions) -> ApiResult<Subscription> {
         }
     }
     let opts: DownloadOptions = serde_json::from_value(opts).map_err(|err| ApiError::new(err.to_string()))?;
-    let mut new = saved.new;
-    new.truncate(MAX_SEEN);
-    for video in &mut new {
-        video.url = crate::options::validate_url(&video.url)?;
-        video.title = video.title.chars().take(500).collect();
-    }
-    new.retain(|v| !sites::is_container(v.extractor()));
+    let mut rules = saved.rules;
+    rules.validate()?;
     let mut seen = saved.seen;
     let title = saved.title.trim();
     let mut sub = Subscription {
@@ -162,7 +179,7 @@ fn restore(saved: Saved, current: &DownloadOptions) -> ApiResult<Subscription> {
         auto: saved.auto,
         opts: DownloadOptions::default(),
         seen: seen.split_off(seen.len().saturating_sub(MAX_SEEN)),
-        new,
+        new: checked(saved.new, MAX_SEEN)?,
         last_checked: saved.last_checked,
         error: None,
         failed: None,
@@ -170,6 +187,8 @@ fn restore(saved: Saved, current: &DownloadOptions) -> ApiResult<Subscription> {
         waiting: 0,
         truncated: saved.truncated,
         account: saved.account,
+        rules,
+        left_out: checked(saved.left_out, MAX_LEFT_OUT)?,
     };
     sub.set_opts(opts)?;
     Ok(sub)
