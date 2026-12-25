@@ -1,0 +1,57 @@
+[package]
+name = "ytdlp-gui"
+version = "1.0.0"
+description = "Minimalist desktop GUI for yt-dlp"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version = "1.82"
+publish = false
+
+[lib]
+name = "ytdlp_gui_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ytdlp-gui"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ureq = "3"
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["process", "io-util", "sync", "rt-multi-thread", "time", "macros"] }
+dirs = "6"
+uuid = { version = "1", features = ["v4"] }
+indexmap = "2"
+regex = "1"
+shlex = "1"
+sha2 = "0.10"
+# On Linux the file windows of the desktop itself (KDE, GNOME…), not GTK's.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Reading the clipboard: GTK is what Tauri itself uses on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+arboard = { version = "3", default-features = false }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

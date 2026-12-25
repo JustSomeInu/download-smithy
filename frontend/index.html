@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Download Smithy</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">▮</span>
+      <span class="brand-name">download<span class="dim">/</span>smithy</span>
+    </div>
+    <div class="mode-toggle" id="mode-toggle" role="radiogroup" aria-label="Interface mode">
+      <button type="button" role="radio" data-mode="simple" aria-checked="true">Simple</button>
+      <button type="button" role="radio" data-mode="advanced" aria-checked="false">Advanced</button>
+    </div>
+    <div class="status">
+      <button type="button" class="btn-mini update" id="update" title="Open the download page" hidden></button>
+      <div class="deps" id="deps" aria-live="polite"></div>
+    </div>
+  </header>
+
+  <div class="banner" id="dep-banner" hidden></div>
+
+  <main class="shell">
+    <nav class="views" id="views" aria-label="Views">
+      <button type="button" data-view="download" aria-current="page">Download</button>
+      <button type="button" data-view="subs">Following <span class="count" id="subs-badge" hidden></span></button>
+      <button type="button" data-view="history">History</button>
+    </nav>
+
+    <div class="view" id="view-download">
+    <!-- Source -->
+    <section class="panel">
+      <div class="panel-head"><span class="idx"></span><h2>Source</h2></div>
+      <form class="url-row" id="url-form" autocomplete="off">
+        <input type="text" inputmode="url" id="url" placeholder="Paste or drop a video URL (or several)" spellcheck="false" required>
+        <button type="submit" class="btn" id="fetch-btn">Fetch</button>
+      </form>
+      <p class="msg" id="url-multi" hidden></p>
+      <p class="msg error" id="url-error" hidden></p>
+      <button type="button" class="btn-mini" id="url-report" title="Copy what helps to track down the error. Nothing is sent." hidden>Copy report</button>
+      <div class="notice" id="url-history" role="status" hidden>
+        <span id="url-history-text"></span>
+        <button type="button" class="btn-mini" id="url-history-show"></button>
+      </div>
+      <ul class="warnings" id="url-warnings" hidden></ul>
+      <label class="chip offer-toggle"><input type="checkbox" id="offer-copied" aria-describedby="offer-hint"><span>Offer copied links</span></label>
+      <p class="hint" id="offer-hint" hidden>When you return to this window with a video link on the clipboard, you can add it with one click. The clipboard is not stored, and nothing downloads by itself.</p>
+
+      <div class="meta" id="meta" hidden>
+        <div class="thumb">
+          <img id="meta-thumb" alt="">
+          <span class="duration" id="meta-duration"></span>
+        </div>
+        <div class="meta-body">
+          <h3 id="meta-title"></h3>
+          <dl class="meta-grid">
+            <dt>Channel</dt><dd class="meta-by"><span id="meta-uploader">—</span><button type="button" class="btn-mini" id="meta-follow" hidden>Follow</button></dd>
+            <dt id="meta-length-label">Length</dt><dd id="meta-length">—</dd>
+            <dt>Source</dt><dd id="meta-source">—</dd>
+            <dt id="meta-maxres-label">Max res</dt><dd id="meta-maxres">—</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="source-extra" id="clip" hidden>
+        <label class="chip"><input type="checkbox" id="clip-on"><span>Download a clip</span></label>
+        <div id="clip-body" hidden>
+          <div class="field" id="clip-chapter-field">
+            <label class="field-label" for="clip-chapter">Chapter</label>
+            <div class="select-wrap"><select id="clip-chapter"></select></div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="clip-start">Start</label>
+              <input type="text" id="clip-start" spellcheck="false" autocomplete="off" placeholder="0:00">
+            </div>
+            <div class="field">
+              <label class="field-label" for="clip-end">End</label>
+              <input type="text" id="clip-end" spellcheck="false" autocomplete="off" placeholder="end of video">
+            </div>
+          </div>
+          <p class="msg" id="clip-note" aria-live="polite"></p>
+          <div class="field">
+            <label class="chip"><input type="checkbox" id="clip-exact"><span>Exact cuts</span></label>
+            <p class="hint">Clips normally start at the nearest keyframe, which can be a few seconds early. Exact cuts re-encode the clip and take longer.</p>
+          </div>
+        </div>
+      </div>
+      <div class="source-extra" id="picker" hidden>
+        <div class="picker-head">
+          <span class="field-label">Videos</span>
+          <span class="head-note" id="picker-count" aria-live="polite"></span>
+          <button type="button" class="btn small push" id="picker-all">All</button>
+          <button type="button" class="btn small" id="picker-none">None</button>
+        </div>
+        <ol class="picker-list" id="picker-list"></ol>
+      </div>
+      <div class="meta skeleton" id="meta-loading" hidden>
+        <div class="thumb"></div>
+        <div class="meta-body"><div class="bar-s w80"></div><div class="bar-s w50"></div><div class="bar-s w30"></div></div>
+      </div>
+    </section>
+
+    <!-- Quality / output / cookies -->
+    <section class="panel">
+      <div class="panel-head"><span class="idx"></span><h2>Quality</h2></div>
+      <div class="segmented" id="presets" role="radiogroup" aria-label="Quality preset"></div>
+      <div class="field" id="video-codec-field">
+        <label class="field-label" for="video-codec">Video codec</label>
+        <div class="select-wrap"><select id="video-codec"></select></div>
+        <p class="hint" id="video-codec-hint" hidden>If the site has no version in this codec, the video is converted after the download. That takes longer.</p>
+      </div>
+      <div class="field" id="audio-format-field" hidden>
+        <label class="field-label" for="audio-format">Audio format</label>
+        <div class="select-wrap"><select id="audio-format" data-setting="audio_format">
+          <option value="mp3">MP3 – plays everywhere</option>
+          <option value="m4a">M4A (AAC) – good sound, plays on most devices</option>
+          <option value="opus">Opus – best sound for its size</option>
+          <option value="flac">FLAC – large files, no further loss</option>
+          <option value="best">Original – as the site has it, not converted</option>
+        </select></div>
+      </div>
+
+      <div class="panel-head sub"><span class="idx"></span><h2><label for="output-dir">Output folder</label></h2></div>
+      <div class="dir-row">
+        <input type="text" id="output-dir" data-pick="folder" spellcheck="false" placeholder="~/Downloads">
+        <button type="button" class="btn" data-choose>Browse</button>
+      </div>
+      <div class="field"><label class="chip" title="Sorts downloads into a folder named after the channel, inside the output folder"><input type="checkbox" id="channel-folders"><span>One folder per channel</span></label></div>
+
+      <div class="simple-only">
+        <div class="panel-head sub"><span class="idx"></span><h2><label for="cookies-browser">Browser cookies</label></h2></div>
+        <div id="cookies-slot-simple">
+          <div class="select-wrap" id="cookies-control">
+            <select id="cookies-browser">
+              <option value="none">None</option>
+              <option value="firefox">Firefox</option>
+              <option value="chrome">Chrome</option>
+              <option value="brave">Brave</option>
+              <option value="safari">Safari</option>
+              <option value="edge">Edge</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint" id="cookies-hint"></p>
+      </div>
+    </section>
+
+    <!-- ============================ Advanced ============================ -->
+
+    <section class="panel adv" id="adv-format">
+      <div class="panel-head"><span class="idx"></span><h2>Container &amp; sound</h2></div>
+      <div class="field">
+        <span class="field-label">Container <span class="dim">--merge-output-format</span></span>
+        <div class="segmented cols-4" data-setting="container" role="radiogroup" aria-label="Container">
+          <button type="button" role="radio" data-value="auto">Auto</button>
+          <button type="button" role="radio" data-value="mp4">mp4</button>
+          <button type="button" role="radio" data-value="mkv">mkv</button>
+          <button type="button" role="radio" data-value="webm">webm</button>
+        </div>
+      </div>
+      <div class="field" id="audio-codec-field">
+        <label class="field-label" for="audio-codec">Sound in videos <span class="note-inline" id="audio-codec-note"></span></label>
+        <div class="select-wrap"><select id="audio-codec" data-setting="audio_codec"></select></div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="format-id">Format ID <span class="dim">-f</span> <span class="note-inline" id="format-note">fetch a URL to list formats</span></label>
+        <div class="select-wrap">
+          <select id="format-id" disabled>
+            <option value="">Use quality preset</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel adv" id="adv-subs">
+      <div class="panel-head"><span class="idx"></span><h2>Subtitles &amp; metadata</h2></div>
+      <div class="chips">
+        <label class="chip"><input type="checkbox" data-setting="embed_metadata"><span>Embed metadata</span></label>
+        <label class="chip"><input type="checkbox" data-setting="embed_thumbnail"><span>Embed thumbnail</span></label>
+        <label class="chip"><input type="checkbox" data-setting="embed_chapters"><span>Embed chapters</span></label>
+        <label class="chip"><input type="checkbox" data-setting="embed_subs"><span>Embed subtitles</span></label>
+      </div>
+      <div class="field">
+        <label class="field-label" for="sub-langs">Subtitle languages <span class="dim">--sub-langs</span></label>
+        <input type="text" id="sub-langs" data-setting="sub_langs" spellcheck="false" placeholder="en.*">
+      </div>
+    </section>
+
+    <section class="panel adv" id="adv-sponsor">
+      <div class="panel-head"><span class="idx"></span><h2>SponsorBlock</h2><span class="head-note">--sponsorblock-remove</span></div>
+      <div class="chips" id="sponsor-chips">
+        <label class="chip"><input type="checkbox" data-sponsor="sponsor"><span>Sponsor</span></label>
+        <label class="chip"><input type="checkbox" data-sponsor="selfpromo"><span>Self-promo</span></label>
+        <label class="chip"><input type="checkbox" data-sponsor="intro"><span>Intro</span></label>
+        <label class="chip"><input type="checkbox" data-sponsor="outro"><span>Outro</span></label>
+        <label class="chip"><input type="checkbox" data-sponsor="interaction"><span>Interaction</span></label>
+      </div>
+    </section>
+
+    <section class="panel adv" id="adv-playlist">
+      <div class="panel-head"><span class="idx"></span><h2>Playlists &amp; output template</h2></div>
+      <div class="field">
+        <span class="field-label">Scope</span>
+        <div class="segmented cols-2" data-setting="playlist" role="radiogroup" aria-label="Playlist scope">
+          <button type="button" role="radio" data-value="false">Single video <span class="note">--no-playlist</span></button>
+          <button type="button" role="radio" data-value="true">Playlist <span class="note">--yes-playlist</span></button>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="playlist-items">Playlist items <span class="dim">--playlist-items</span></label>
+        <input type="text" id="playlist-items" spellcheck="false" placeholder="all (e.g. 1-5,8)">
+      </div>
+      <div class="field">
+        <label class="field-label" for="template-preset">File names</label>
+        <div class="select-wrap"><select id="template-preset"></select></div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="output-template">Output template <span class="dim">-o</span></label>
+        <div class="input-row">
+          <input type="text" id="output-template" data-setting="output_template" spellcheck="false">
+          <button type="button" class="btn small" id="template-reset" title="Reset to default">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel adv" id="adv-auth">
+      <div class="panel-head"><span class="idx"></span><h2>Auth &amp; extra flags</h2></div>
+      <div class="field">
+        <span class="field-label">Browser cookies <span class="dim">--cookies-from-browser</span></span>
+        <div id="cookies-slot-advanced"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="cookies-profile">Browser profile</label>
+          <input type="text" id="cookies-profile" data-setting="cookies_profile" spellcheck="false" placeholder="e.g. Profile 1">
+        </div>
+        <div class="field">
+          <label class="field-label" for="cookies-file">cookies.txt file <span class="dim">--cookies</span></label>
+          <div class="dir-row">
+            <input type="text" id="cookies-file" data-setting="cookies_file" data-pick="file" spellcheck="false" placeholder="~/cookies.txt">
+            <button type="button" class="btn" data-choose>Browse</button>
+          </div>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="yt-player-client">YouTube player client <span class="dim">--extractor-args youtube:player_client=…</span></label>
+        <div class="select-wrap">
+          <select id="yt-player-client" data-setting="youtube_player_client">
+            <option value="auto">Auto (let yt-dlp choose)</option>
+            <option value="default">default</option>
+            <option value="web">web</option>
+            <option value="mweb">mweb</option>
+            <option value="tv">tv</option>
+            <option value="ios">ios</option>
+          </select>
+        </div>
+        <p class="hint">Leave on Auto unless a site change breaks downloads. yt-dlp picks clients that work with cookies.</p>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label class="field-label" for="limit-rate">Speed limit <span class="dim">--limit-rate</span></label>
+          <input type="text" id="limit-rate" data-setting="limit_rate" spellcheck="false" autocomplete="off" placeholder="off (e.g. 2M or 500K per second)">
+        </div>
+        <div class="field">
+          <label class="field-label" for="proxy">Proxy <span class="dim">--proxy</span></label>
+          <input type="text" id="proxy" data-setting="proxy" spellcheck="false" autocomplete="off" placeholder="off (e.g. http://host:8080)">
+        </div>
+      </div>
+      <p class="hint">Both work in Advanced only. The proxy is also used to look up videos and check followed accounts. The speed limit does not slow down clips and some live streams.</p>
+      <div class="field">
+        <label class="field-label" for="extra-flags">Extra CLI flags</label>
+        <input type="text" id="extra-flags" data-setting="extra_flags" spellcheck="false" placeholder="--concurrent-fragments 4">
+        <p class="hint" data-html>Split like a shell (quotes work) but never run through one. <code>--exec</code> and similar are blocked.</p>
+      </div>
+    </section>
+
+    <section class="panel adv" id="adv-preview">
+      <div class="panel-head"><span class="idx"></span><h2>Command</h2><span class="head-note">GUI progress flags omitted</span></div>
+      <div class="terminal">
+        <span class="prompt">$</span>
+        <code id="cmd-preview" aria-live="polite">yt-dlp</code>
+        <button type="button" class="btn small" id="copy-cmd">Copy</button>
+      </div>
+      <ul class="warnings" id="cmd-warnings" hidden></ul>
+    </section>
+
+    <!-- ============================ Download & queue ============================ -->
+
+    <section class="panel">
+      <div class="panel-head"><span class="idx"></span><h2>Download</h2></div>
+      <button class="btn primary wide" id="download-btn" disabled>Add to queue</button>
+      <p class="msg error" id="enqueue-error" hidden></p>
+    </section>
+
+    <section class="panel" id="queue-panel">
+      <div class="panel-head">
+        <span class="idx"></span><h2>Queue</h2>
+        <span class="head-note" id="queue-counts"></span>
+        <button type="button" class="btn small push" id="clear-finished" disabled>Clear finished</button>
+      </div>
+      <div class="night">
+        <div class="night-row">
+          <label class="chip"><input type="checkbox" id="night-on"><span>Night downloads</span></label>
+          <div class="night-times" id="night-times" hidden>
+            <label for="night-start">From</label>
+            <input type="text" id="night-start" inputmode="numeric" maxlength="5" spellcheck="false" autocomplete="off" placeholder="01:00">
+            <label for="night-end">to</label>
+            <input type="text" id="night-end" inputmode="numeric" maxlength="5" spellcheck="false" autocomplete="off" placeholder="06:00">
+          </div>
+          <button type="button" class="btn small push" id="night-start-all" title="Start everything that is waiting now" hidden>Start all now</button>
+        </div>
+        <div id="night-info" hidden>
+          <p class="msg" id="night-status" aria-live="polite"></p>
+          <p class="msg error" id="night-error" role="alert" hidden></p>
+          <p class="hint">Leave the app open and the computer awake; the app does not wake it. A download still running at the end is finished, and the rest waits for the next night.</p>
+        </div>
+      </div>
+      <div class="night-row when-finished adv" id="when-finished" role="group" aria-label="When finished">
+        <span class="field-label">When finished</span>
+        <label class="chip" title="Play a short sound"><input type="checkbox" data-finish="sound"><span>Sound</span></label>
+        <label class="chip" title="Show the last file in its folder"><input type="checkbox" data-finish="open_folder"><span>Open folder</span></label>
+        <label class="chip" title="Put the computer to sleep, after 30 seconds in which you can cancel. Not if a download failed or was cancelled, or while some wait for the night."><input type="checkbox" data-finish="sleep"><span>Sleep</span></label>
+      </div>
+      <p class="empty" id="queue-empty">Nothing queued. Add a URL above, and downloads run one after another.</p>
+      <ol class="queue" id="queue"></ol>
+    </section>
+    </div>
+
+    <!-- ============================ Following ============================ -->
+
+    <div class="view" id="view-subs" hidden>
+      <section class="panel" id="new-panel" hidden>
+        <div class="panel-head">
+          <span class="idx"></span><h2>New videos</h2>
+          <button type="button" class="btn small push" id="check-all">Check all</button>
+          <button type="button" class="btn small push" id="check-cancel" hidden>Cancel</button>
+        </div>
+        <p class="msg" id="check-status" aria-live="polite" hidden></p>
+        <p class="empty" id="new-empty">No new videos. Only videos that appear after you follow an account, channel or playlist are listed here.</p>
+        <div id="new-groups"></div>
+        <label class="chip check-start"><input type="checkbox" id="check-on-start"><span>Check when the app starts</span></label>
+      </section>
+
+      <section class="panel" id="subs-panel" hidden>
+        <div class="panel-head">
+          <span class="idx"></span><h2>Accounts, channels &amp; playlists</h2>
+          <span class="head-note" id="subs-count"></span>
+        </div>
+        <ol class="queue" id="subs-list"></ol>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><span class="idx"></span><h2><label for="sub-url">Follow</label></h2>
+          <button type="button" class="btn small push" id="subs-restore" title="Add the accounts from a backup file. Those you already follow stay as they are.">Restore</button>
+          <button type="button" class="btn small" id="subs-backup" title="Save the followed accounts to a file. Folders, cookies, proxy and extra flags are left out." hidden>Back up</button>
+        </div>
+        <form id="sub-form" autocomplete="off">
+          <div class="url-row">
+            <input type="text" inputmode="url" id="sub-url" placeholder="Account, channel or playlist link, or one of its videos" spellcheck="false">
+            <button type="submit" class="btn" id="sub-add" disabled>Follow</button>
+            <button type="button" class="btn" id="sub-add-cancel" hidden>Cancel</button>
+          </div>
+          <p class="msg" id="sub-busy" role="status" hidden>Reading the list…</p>
+          <p class="msg error" id="sub-error" role="alert" hidden></p>
+          <div class="grid-sub">
+            <div class="field">
+              <label class="field-label" for="sub-preset">Quality</label>
+              <div class="select-wrap"><select id="sub-preset"></select></div>
+            </div>
+            <div class="field" id="sub-codec-field">
+              <label class="field-label" for="sub-codec">Video codec</label>
+              <div class="select-wrap"><select id="sub-codec"></select></div>
+            </div>
+            <div class="field wide">
+              <label class="field-label" for="sub-dir">Folder</label>
+              <div class="dir-row">
+                <input type="text" id="sub-dir" data-pick="folder" spellcheck="false">
+                <button type="button" class="btn" data-choose>Browse</button>
+              </div>
+            </div>
+          </div>
+          <div class="field chips">
+            <label class="chip"><input type="checkbox" id="sub-folders"><span>One folder per channel</span></label>
+            <label class="chip"><input type="checkbox" id="sub-auto"><span>Download new videos automatically</span></label>
+          </div>
+          <p class="hint" data-html>Works for YouTube, Bilibili, TikTok, Twitch, Vimeo, SoundCloud, Niconico and other sites whose accounts yt-dlp can list; not for Instagram, X or Facebook. Videos already there are not downloaded. Browser cookies and Advanced settings are copied from the Download tab. A YouTube channel link follows its Videos tab; add its <code>/shorts</code> or <code>/streams</code> link for those.</p>
+        </form>
+      </section>
+    </div>
+
+    <!-- ============================ History ============================ -->
+
+    <div class="view" id="view-history" hidden>
+      <section class="panel">
+        <div class="panel-head">
+          <span class="idx"></span><h2><label for="history-search">History</label></h2>
+          <span class="head-note" id="history-count" aria-live="polite"></span>
+          <button type="button" class="btn small push" id="history-clear" title="Forget all entries. The files stay." disabled>Clear history</button>
+        </div>
+        <input type="text" id="history-search" spellcheck="false" autocomplete="off" placeholder="Search titles, links and file names">
+        <p class="msg error" id="history-error" hidden></p>
+        <p class="empty" id="history-empty" hidden></p>
+        <ol class="queue" id="history-list"></ol>
+        <button type="button" class="btn small" id="history-more" hidden>Show more</button>
+      </section>
+    </div>
+    <footer class="foot">
+      <label class="chip" title="Asks GitHub once at each start. Nothing is installed."><input type="checkbox" id="update-notice"><span>Tell me about new versions</span></label>
+      <label for="language">Language</label>
+      <select id="language">
+        <option value="auto">Automatic</option>
+        <option value="en">English</option>
+        <option value="de">Deutsch</option>
+      </select>
+    </footer>
+  </main>
+
+  <template id="sub-tpl">
+    <li class="row-item">
+      <div class="q-top"><span class="q-title"></span><span class="badge" hidden>Auto</span></div>
+      <div class="q-sub"><span class="s-site"></span><span class="s-link"></span></div>
+      <div class="q-sub s-settings"></div>
+      <p class="q-msg"></p>
+      <div class="row-foot">
+        <span class="row-note"></span>
+        <button type="button" class="btn small s-check">Check</button>
+        <button type="button" class="btn small s-edit" aria-expanded="false">Edit</button>
+        <button type="button" class="btn small s-remove">Unfollow</button>
+      </div>
+      <form class="s-form" autocomplete="off" hidden>
+        <div class="field">
+          <label class="field-label">Name<input type="text" name="title" spellcheck="false" maxlength="300"></label>
+        </div>
+        <div class="grid-sub">
+          <label class="field-label">Quality<span class="select-wrap"><select name="preset"></select></span></label>
+          <label class="field-label s-codec">Video codec<span class="select-wrap"><select name="codec"></select></span></label>
+          <div class="wide">
+            <span class="field-label">Folder</span>
+            <div class="dir-row">
+              <input type="text" name="dir" data-pick="folder" aria-label="Folder" spellcheck="false">
+              <button type="button" class="btn" data-choose>Browse</button>
+            </div>
+          </div>
+        </div>
+        <div class="field chips">
+          <label class="chip"><input type="checkbox" name="folders"><span>One folder per channel</span></label>
+          <label class="chip"><input type="checkbox" name="auto"><span>Download new videos automatically</span></label>
+          <label class="chip"><input type="checkbox" name="copy"><span>Copy the Download tab's other settings</span></label>
+        </div>
+        <p class="msg error" role="alert" hidden></p>
+        <div class="row-foot">
+          <button type="submit" class="btn small">Save</button>
+          <button type="button" class="btn small s-cancel">Cancel</button>
+        </div>
+      </form>
+    </li>
+  </template>
+
+  <template id="new-tpl">
+    <div class="new-group">
+      <div class="picker-head">
+        <span class="new-title"></span>
+        <span class="head-note"></span>
+        <button type="button" class="btn small push n-all">All</button>
+        <button type="button" class="btn small n-none">None</button>
+      </div>
+      <ol class="picker-list new-list"></ol>
+      <div class="row-foot">
+        <span class="row-note"></span>
+        <button type="button" class="btn small n-skip" title="Take the ticked videos off this list without downloading them"></button>
+        <button type="button" class="btn small primary n-download"></button>
+      </div>
+    </div>
+  </template>
+
+  <template id="history-tpl">
+    <li class="row-item">
+      <div class="q-top"><span class="q-title"></span><span class="badge"></span></div>
+      <div class="q-sub h-link"></div>
+      <div class="q-sub h-file"></div>
+      <p class="q-msg"></p>
+      <div class="row-foot">
+        <span class="row-note"></span>
+        <button type="button" class="btn small h-open" title="Open the file">Open</button>
+        <button type="button" class="btn small h-show" title="Show the file in its folder">Show</button>
+        <button type="button" class="btn small h-follow" hidden>Follow</button>
+        <button type="button" class="btn small h-again" title="Queue it again with the same settings">Download again</button>
+        <button type="button" class="btn small h-remove" title="Forget this entry. The file stays.">Remove</button>
+      </div>
+    </li>
+  </template>
+
+  <template id="queue-item-tpl">
+    <li class="q-item">
+      <div class="q-thumb"><img alt="" loading="lazy"></div>
+      <div class="q-main">
+        <div class="q-top">
+          <span class="q-title"></span>
+          <span class="badge"></span>
+        </div>
+        <div class="q-sub"></div>
+        <div class="q-progress">
+          <div class="track"><div class="fill"></div></div>
+          <div class="q-stats">
+            <span class="q-pct"></span>
+            <span class="q-speed"></span>
+            <span class="q-eta"></span>
+            <span class="q-size"></span>
+            <span class="q-phase"></span>
+          </div>
+        </div>
+        <p class="q-msg"></p>
+        <details class="log">
+          <summary>Log</summary>
+          <button type="button" class="btn-mini q-copy" title="Copy the link, the error and the log">Copy</button>
+          <pre></pre>
+        </details>
+      </div>
+      <div class="q-actions">
+        <button type="button" class="btn small q-now" title="Do not wait for the night" hidden>Start now</button>
+        <button type="button" class="btn small q-show" title="Show the downloaded file in its folder">Show</button>
+        <button type="button" class="btn small q-send" aria-haspopup="false" hidden></button>
+        <button type="button" class="btn small q-report" title="Copy what helps to track down the error. Nothing is sent." hidden>Copy report</button>
+        <button type="button" class="btn small q-retry" title="Download again">Retry</button>
+        <button type="button" class="btn small q-cancel">Cancel</button>
+        <button type="button" class="btn small q-remove" title="Remove from list">Remove</button>
+      </div>
+    </li>
+  </template>
+
+  <div class="offer" id="offer" role="region" aria-label="Copied link" hidden>
+    <span class="offer-label">Copied link</span>
+    <span class="offer-url" id="offer-url"></span>
+    <button type="button" class="btn small" id="offer-use"></button>
+    <button type="button" class="toast-close" id="offer-close" aria-label="Dismiss">×</button>
+  </div>
+
+  <div class="menu" id="send-menu" role="menu" hidden></div>
+
+  <div class="overlay" id="sleep" role="alertdialog" aria-modal="true" aria-labelledby="sleep-title" hidden>
+    <div class="panel sleep-box">
+      <h2 id="sleep-title">All downloads finished</h2>
+      <p>The computer goes to sleep in</p>
+      <div class="sleep-left" id="sleep-left"></div>
+      <button type="button" class="btn primary wide" id="sleep-cancel">Cancel</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-msg" id="toast-msg"></span>
+    <button type="button" class="btn-mini toast-action" id="toast-action" hidden></button>
+    <button type="button" class="toast-close" id="toast-close" aria-label="Dismiss">×</button>
+  </div>
+
+  <script src="de.js"></script>
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+  <script src="library.js"></script>
+</body>
+</html>

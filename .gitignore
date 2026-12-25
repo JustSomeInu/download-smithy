@@ -1,0 +1,16 @@
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+# Downloaded sidecars (scripts/fetch_binaries.sh)
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
+
+# Local settings and downloads
+config.json
+.config.*.json
+build/
+dist/
+bin/
+*.AppImage
+.DS_Store
+
