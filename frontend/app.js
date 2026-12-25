@@ -361,18 +361,40 @@ async function copyReport(message) {
   showToast(ok ? t("Report copied. Nothing was sent.") : t("Could not copy the report"), "info", { autoHide: 5000 });
 }
 
-async function updateYtdlp(channel = "stable") {
-  const btn = $("update-ytdlp");
-  if (!btn || btn.disabled) return;
-  const nightly = channel === "nightly";
-  btn.disabled = true;
-  btn.textContent = nightly ? t("Updating to nightly…") : t("Updating…");
-  try {
-    const res = await call("update_ytdlp", { channel });
-    const pill = $("ytdlp-pill");
-    if (pill && res.version && !["unknown", "missing"].includes(res.version)) {
-      pill.textContent = `yt-dlp ${res.version}`;
+/** One update at a time; who asks during one gets its result. */
+let updating = null;
+function runUpdate(channel) {
+  updating ??= (async () => {
+    const btn = $("update-ytdlp");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = channel === "nightly" ? t("Updating to nightly…") : t("Updating…");
     }
+    try {
+      const res = await call("update_ytdlp", { channel });
+      const pill = $("ytdlp-pill");
+      if (pill && res.version && !["unknown", "missing"].includes(res.version)) {
+        pill.textContent = `yt-dlp ${res.version}`;
+      }
+      if (res.updated) {
+        fix = { ...NEWEST_UNKNOWN, updated: Date.now() / 1000 };
+        renderFixes();
+      }
+      return res;
+    } finally {
+      updating = null;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = t("Update");
+      }
+    }
+  })();
+  return updating;
+}
+
+async function updateYtdlp(channel = "stable") {
+  try {
+    const res = await runUpdate(channel);
     if (res.nightly_available) {
       // Stable had nothing new (or failed): offer nightly, which gets site/extractor fixes first.
       showToast(`${tb(res.message)} ${t("Nightly builds get site fixes sooner.")}`, res.ok ? "ok" : "info", {
@@ -383,10 +405,58 @@ async function updateYtdlp(channel = "stable") {
     }
   } catch (err) {
     showToast(t("Update failed: {error}", { error: err.message }), "error", { raw: err.raw });
-  } finally {
-    btn.disabled = false;
-    btn.textContent = t("Update");
   }
+}
+
+// ---- a site has changed: update yt-dlp, then try again
+
+/** What to try next, "stable", "nightly" or "none", and why there is nothing. */
+const NEWEST_UNKNOWN = { step: "stable", note: "", asked: 0, updated: 0 };
+let fix = NEWEST_UNKNOWN;
+const ASK_AGAIN = 6 * 3600; // seconds until a newer version may be out
+
+/** Text and button for a download or link that failed at `failed` (seconds). */
+function outdatedHelp(failed) {
+  if (fix.updated > failed) return { step: "", text: t("yt-dlp was updated since. Try again."), label: "" };
+  const step = Date.now() / 1000 - fix.asked > ASK_AGAIN ? "stable" : fix.step;
+  if (step === "stable") {
+    return { step, text: t("The site has probably changed. Updating yt-dlp usually fixes this."), label: t("Update & retry") };
+  }
+  if (step === "nightly") {
+    return { step, text: t("The site has probably changed. yt-dlp is up to date, but its nightly version may have the fix already."), label: t("Try nightly & retry") };
+  }
+  return { step: "", text: `${t("The site has probably changed.")} ${fix.note}`, label: "" };
+}
+
+function renderFixes() {
+  for (const entry of state.items.values()) if (entry.data.outdated) renderItem(entry);
+  renderUrlFix();
+}
+
+async function updateAndRetry(btn, failed, retry) {
+  const { step } = outdatedHelp(failed);
+  if (!step) return;
+  hideToast();
+  btn.disabled = true;
+  btn.textContent = t("Updating…");
+  try {
+    const res = await runUpdate(step);
+    if (res.updated) showToast(tb(res.message), "ok", { autoHide: 8000 });
+    else if (!res.ok && (res.nightly_available || step === "nightly")) showToast(tb(res.message), "error", { raw: res.message });
+    else {
+      fix = {
+        ...fix,
+        asked: Date.now() / 1000,
+        step: res.nightly_available ? "nightly" : "none",
+        note: res.ok ? t("There is no newer yt-dlp yet. Try again in a day or two.") : tb(res.message),
+      };
+    }
+  } catch (err) {
+    showToast(t("Update failed: {error}", { error: err.message }), "error", { raw: err.raw });
+  }
+  btn.disabled = false;
+  renderFixes();
+  if (fix.updated > failed) await retry();
 }
 
 // ================================================================ advanced settings
@@ -591,6 +661,8 @@ async function fetchMeta() {
   updateDownloadButton();
   show($("url-error"), false);
   show($("url-report"), false);
+  urlFailed = null;
+  renderUrlFix();
   showUrlWarnings([]);
   show($("meta"), false);
   show($("clip"), false);
@@ -618,6 +690,8 @@ async function fetchMeta() {
     if (err.code === "playlist") state.blockedUrl = url;
     $("url-error").textContent = err.message;
     $("url-report").raw = err.raw;
+    urlFailed = err.code === "outdated" ? Date.now() / 1000 : null;
+    renderUrlFix();
     show($("url-error"));
     show($("url-report"), err.code !== "playlist");
     showUrlWarnings(err.warnings || []);
@@ -630,6 +704,16 @@ async function fetchMeta() {
     }
   }
 }
+
+/** When the look-up failed because the site has changed, in seconds. */
+let urlFailed = null;
+function renderUrlFix() {
+  const help = urlFailed && outdatedHelp(urlFailed);
+  if (help) $("url-error").textContent = help.text;
+  $("url-fix").textContent = help ? help.label : "";
+  show($("url-fix"), !!(help && help.label));
+}
+$("url-fix").addEventListener("click", (e) => updateAndRetry(e.currentTarget, urlFailed, refetchIfNeeded));
 
 $("url-report").addEventListener("click", async (e) => {
   const btn = e.currentTarget;
@@ -685,6 +769,8 @@ function clearMeta() {
   show($("meta-loading"), false);
   show($("url-error"), false);
   show($("url-report"), false);
+  urlFailed = null;
+  renderUrlFix();
   showUrlWarnings([]);
   $("fetch-btn").classList.remove("loading");
   $("fetch-btn").disabled = false;
@@ -1250,15 +1336,20 @@ function wireItem(entry) {
     try { await call("cancel_item", { id: entry.data.id }); }
     catch (err) { setItemMessage(entry, err.message, "error"); }
   });
-  el.querySelector(".q-retry").addEventListener("click", async (e) => {
-    e.currentTarget.disabled = true;
+  const retry = async () => {
     try {
       await call("retry_item", { id: entry.data.id });
       el.querySelector(".log pre").textContent = "";
       entry.logLoaded = el.querySelector("details.log").open;
     } catch (err) { setItemMessage(entry, err.message, "error"); }
-    finally { e.currentTarget.disabled = false; }
+  };
+  el.querySelector(".q-retry").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    await retry();
+    btn.disabled = false;
   });
+  el.querySelector(".q-fix").addEventListener("click", (e) => updateAndRetry(e.currentTarget, entry.data.finished, retry));
   el.querySelector(".q-now").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -1333,7 +1424,8 @@ function renderItem(entry) {
 
   renderProgress(entry);
 
-  // Result / error line.
+  // Result / error line. The full error stays in the log and the report.
+  const help = d.outdated ? outdatedHelp(d.finished) : null;
   if (d.status === "completed") {
     const files = d.filepaths || [];
     setItemMessage(entry,
@@ -1341,7 +1433,7 @@ function renderItem(entry) {
         : files.length ? t("Saved → {file}", { file: files[0] }) : t("Done."),
       "ok");
   } else if (d.status === "failed") {
-    setItemMessage(entry, tb(d.error || N("Download failed.")), "error");
+    setItemMessage(entry, help ? help.text : tb(d.error || N("Download failed.")), "error");
   } else if (d.status === "cancelled") {
     setItemMessage(entry, d.started ? t("Cancelled. Partial .part files may remain in the output folder.") : t("Cancelled before start."));
   } else if (waiting) {
@@ -1359,7 +1451,10 @@ function renderItem(entry) {
   cancel.textContent = d.phase === "cancelling" ? t("Stopping…") : t("Cancel");
   show(el.querySelector(".q-now"), waiting);
   show(el.querySelector(".q-remove"), !active);
-  show(el.querySelector(".q-retry"), d.status === "failed" || d.status === "cancelled");
+  const fixBtn = el.querySelector(".q-fix");
+  fixBtn.textContent = help ? help.label : "";
+  show(fixBtn, !!(help && help.label));
+  show(el.querySelector(".q-retry"), (d.status === "failed" || d.status === "cancelled") && fixBtn.hidden);
   show(el.querySelector(".q-report"), d.status === "failed");
   if (d.status !== entry.sendFor) offerSend(entry);
   show(el.querySelector(".q-show"), d.status === "completed" && (d.filepaths || []).length > 0);

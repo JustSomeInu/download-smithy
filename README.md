@@ -104,6 +104,12 @@ some still wait for the night, or if something new was started.
 A finished video has a "Send to" button when Cut Smithy or Shrink Smithy is installed and has
 been opened once, audio when Audio Smithy is.
 
+### When a site stops working
+
+Sites change, and yt-dlp then needs an update. The app recognizes such errors and offers
+**Update & retry**. If yt-dlp is already the newest, it offers the nightly version, which gets
+fixes sooner. The full error is still in the log.
+
 If a download fails, "Copy report" copies versions, system, link, error and log, without
 your home folder, passwords or most link parameters. Nothing is sent.
 

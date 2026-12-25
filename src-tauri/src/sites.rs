@@ -250,6 +250,16 @@ pub fn is_blocked(error: &str) -> bool {
     BLOCKED.is_match(error)
 }
 
+/// Whether a newer yt-dlp may fix this error: the site has changed. yt-dlp ends
+/// errors it did not expect by asking for a report from its latest version, and
+/// not those about the video, the link or the connection. A refused video file
+/// (403) has the same cause most of the time.
+pub fn may_be_outdated(error: &str) -> bool {
+    let unexpected = error.contains("Confirm you are on the latest version using");
+    let refused = error.contains("unable to download video data: HTTP Error 403");
+    (unexpected || refused) && !is_blocked(error)
+}
+
 /// What helps after a block.
 pub fn block_help(site: &str, cookies: bool) -> String {
     if cookies {
@@ -398,6 +408,30 @@ mod tests {
         }
         for error in ["[youtube:tab] @gone: HTTP Error 404: Not Found", "Request failed (-404): 啥都木有", "Timed out"] {
             assert!(!is_blocked(error), "{error}");
+        }
+    }
+
+    #[test]
+    fn errors_a_newer_ytdlp_may_fix() {
+        const REPORT: &str = "please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the \
+                              appropriate issue template. Confirm you are on the latest version using  yt-dlp -U";
+        for error in [
+            &format!("[BiliBili] BV3: Unable to extract initial state; {REPORT}"),
+            &format!("[vimeo] 1: An extractor error has occurred. (caused by KeyError('x')); {REPORT}"),
+            "unable to download video data: HTTP Error 403: Forbidden",
+        ] {
+            assert!(may_be_outdated(error), "{error}");
+        }
+        for error in [
+            "[youtube] x: Private video. Sign in if you've been granted access to this video",
+            "[youtube] x: Video unavailable",
+            "[generic] Unable to download webpage: HTTP Error 404: Not Found",
+            "[generic] Unable to download webpage: [Errno -2] Name or service not known",
+            "Unsupported URL: https://example.com/",
+            "Downloaded, but not converted: no space left on device",
+            &format!("[x] 1: Request is blocked by server (412); {REPORT}"),
+        ] {
+            assert!(!may_be_outdated(error), "{error}");
         }
     }
 

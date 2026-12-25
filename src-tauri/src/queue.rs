@@ -304,6 +304,9 @@ impl QueueItem {
         if self.start_now {
             json["start_now"] = json!(true);
         }
+        if self.status == Status::Failed && self.error.as_deref().is_some_and(sites::may_be_outdated) {
+            json["outdated"] = json!(true);
+        }
         json
     }
 }

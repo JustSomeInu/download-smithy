@@ -189,7 +189,12 @@ pub async fn fetch(o: &DownloadOptions, bins: &Binaries) -> ApiResult<Value> {
             ))
             .with_warnings(warnings));
         }
-        return Err(ApiError::new(message).with_warnings(warnings));
+        let error = if sites::may_be_outdated(message) {
+            ApiError::with_code(message, "outdated")
+        } else {
+            ApiError::new(message)
+        };
+        return Err(error.with_warnings(warnings));
     }
 
     let info: Value =
