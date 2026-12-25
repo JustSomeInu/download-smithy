@@ -1,4 +1,10 @@
-**New:** when a site has changed and downloads from it fail, the app now says so and offers **Update & retry**: it updates yt-dlp and starts the download again.
+### New
 
-**Fixed:** with Safari chosen for browser cookies, every link failed on a Mac, because macOS keeps those cookies closed. The app now goes on without them and says so.
+- The language can now be changed at the top right. Smithy Hub can set it for all apps at once.
+
+### Neu
+
+- Die Sprache lässt sich jetzt oben rechts ändern. Smithy Hub kann sie für alle Apps zusammen festlegen.
+
+<!-- end of news -->
 

@@ -65,7 +65,7 @@ folders. Nothing is sent by itself.
 
 ### Language
 
-English or German, by the system's language. The choice is at the bottom of the window.
+English or German, by the system's language. The choice is at the top right.
 
 ### Video codec
 

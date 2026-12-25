@@ -321,7 +321,7 @@ fn targets(dir: &Path, files: &[PathBuf]) -> Vec<suite::Entry> {
     suite::targets(dir, APP_ID, files).into_iter().filter(|t| wanted.contains(&t.id.as_str())).collect()
 }
 
-fn suite_dir() -> Option<PathBuf> {
+pub fn suite_dir() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join(suite::DIR))
 }
 

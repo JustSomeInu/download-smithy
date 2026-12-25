@@ -20,6 +20,11 @@
     <div class="status">
       <button type="button" class="btn-mini update" id="update" title="Open the download page" hidden></button>
       <div class="deps" id="deps" aria-live="polite"></div>
+      <select id="language" aria-label="Language">
+        <option value="auto">Automatic</option>
+        <option value="en">English</option>
+        <option value="de">Deutsch</option>
+      </select>
     </div>
   </header>
 
@@ -412,12 +417,6 @@
     </div>
     <footer class="foot">
       <label class="chip" title="Asks GitHub once at each start. Nothing is installed."><input type="checkbox" id="update-notice"><span>Tell me about new versions</span></label>
-      <label for="language">Language</label>
-      <select id="language">
-        <option value="auto">Automatic</option>
-        <option value="en">English</option>
-        <option value="de">Deutsch</option>
-      </select>
     </footer>
   </main>
 

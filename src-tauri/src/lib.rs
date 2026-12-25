@@ -45,6 +45,7 @@ pub fn run() {
         // First, so that a second copy ends before it does anything else.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| open::second_copy(app, &args, &cwd)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("language").js_init_script(suite::language_script(commands::suite_dir())).build())
         .plugin(tauri_plugin_notification::init())
         .plugin(window::check_saved())
         .plugin(window::state())
