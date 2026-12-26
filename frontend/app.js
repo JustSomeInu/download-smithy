@@ -673,6 +673,7 @@ async function fetchMeta() {
   show($("meta"), false);
   show($("clip"), false);
   show($("picker"), false);
+  quickLook(url, seq);
   show($("meta-loading"));
   $("fetch-btn").classList.add("loading");
   $("fetch-btn").disabled = true;
@@ -711,6 +712,30 @@ async function fetchMeta() {
   }
 }
 
+/** Shows the picture and title while yt-dlp is still looking up the rest. */
+async function quickLook(url, seq) {
+  const img = $("quick-thumb");
+  const showLook = (look) => {
+    if (look && look.thumbnail) img.src = look.thumbnail;
+    else { img.removeAttribute("src"); show(img, false); }
+    $("quick-title").textContent = look && look.title || "";
+    show($("quick-title"), !!(look && look.title));
+    show($("quick-bar"), !(look && look.title));
+  };
+  if (state.quick && state.quick.url === url) return showLook(state.quick);
+  state.quick = null;
+  showLook(null);
+  try {
+    const look = await call("quick_look", { opts: payload() });
+    if (seq !== state.fetchSeq || !look) return;
+    state.quick = { ...look, url };
+    showLook(look);
+  } catch { /* yt-dlp's answer says what is wrong */ }
+}
+// Hidden until it is there, and for good if there is none.
+$("quick-thumb").addEventListener("load", (e) => { state.quickSeen = e.target.src; show(e.target); });
+$("quick-thumb").addEventListener("error", (e) => show(e.target, false));
+
 /** When the look-up failed because the site has changed, in seconds. */
 let urlFailed = null;
 function renderUrlFix() {
@@ -740,8 +765,19 @@ function refetchIfNeeded() {
 
 function renderMeta(m) {
   const img = $("meta-thumb");
-  if (m.thumbnail) { img.src = m.thumbnail; img.alt = m.title; show(img); }
-  else { img.removeAttribute("src"); show(img, false); }
+  const quick = state.quick && state.quick.url === state.metaUrl && state.quick.thumbnail;
+  img.full = m.thumbnail;
+  if (m.thumbnail && quick && state.quickSeen === quick) {
+    // The small picture stays until the large one is there.
+    img.src = quick;
+    const full = new Image();
+    full.onload = () => { if (img.full === full.src) img.src = full.src; };
+    full.src = img.full = new URL(m.thumbnail, location.href).href;
+  } else if (m.thumbnail) img.src = m.thumbnail;
+  else if (quick) img.src = quick;
+  else img.removeAttribute("src");
+  img.alt = m.title;
+  show(img, !!(m.thumbnail || quick));
   $("meta-title").textContent = $("meta-title").title = m.title === "Untitled playlist" ? t("Untitled playlist") : m.title;
   $("meta-uploader").textContent = $("meta-uploader").title = m.uploader || "—";
   $("meta-follow").account = m.account;

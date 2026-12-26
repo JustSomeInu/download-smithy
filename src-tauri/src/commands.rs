@@ -18,6 +18,7 @@ use crate::finish;
 use crate::history::History;
 use crate::links;
 use crate::metadata;
+use crate::quick;
 use crate::open::{Links, Opened};
 use crate::options::{
     self, AudioFormat, Container, CookieBrowser, DownloadOptions, EnqueueRequest, Preset, SponsorCategory,
@@ -136,6 +137,13 @@ pub async fn fetch_metadata(state: State<'_, AppState>, mut opts: DownloadOption
     opts.validate()?;
     let bins = binaries::get(false).await;
     metadata::fetch(&opts, &bins).await
+}
+
+/// Picture and title of a link, if they can be had at once.
+#[tauri::command]
+pub async fn quick_look(mut opts: DownloadOptions) -> ApiResult<Option<quick::Look>> {
+    opts.validate()?;
+    Ok(tauri::async_runtime::spawn_blocking(move || quick::look(&opts)).await.ok().flatten())
 }
 
 #[tauri::command]

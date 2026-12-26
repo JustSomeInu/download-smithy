@@ -20,6 +20,7 @@ mod open;
 mod options;
 mod paths;
 mod queue;
+mod quick;
 mod report;
 mod schedule;
 mod sites;
@@ -134,6 +135,7 @@ pub fn run() {
             commands::copied_link,
             commands::take_opened,
             commands::fetch_metadata,
+            commands::quick_look,
             commands::preview,
             commands::safari_closed,
             commands::get_queue,
