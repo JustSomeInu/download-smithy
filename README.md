@@ -2,6 +2,8 @@
 
 **Paste a video link, pick a quality, download.** For macOS, Windows and Linux, in English and German.
 
+English · [Deutsch](README.de.md)
+
 ![Download Smithy](assets/screenshot.webp)
 
 ## What it does
@@ -57,9 +59,67 @@ newer yt-dlp usually helps.
 
 Please only download what you are allowed to.
 
+## Settings explained
+
+**Simple** has what most downloads need. **Advanced** adds the rest; none of it has to be touched, and it has
+no effect while the app is in Simple. Choices are remembered.
+
+### Source and quality
+
+| Setting | What it means |
+| --- | --- |
+| Offer copied links | When you return to the window with a video link on the clipboard, one click takes it over. Off at first. The clipboard is not stored. |
+| Download a clip | Saves only a chapter or the time between **Start** and **End**. Shown for single videos. |
+| Exact cuts | A clip normally starts up to a few seconds early, where the video can be cut without re-encoding. This cuts at the exact time and takes longer. |
+| Quality | **Best** takes the highest resolution the site has. **1080p**, **720p** and **480p** are upper limits and give smaller files. **Audio Only** saves just the sound, **Music** saves songs sorted by artist and album. |
+| Video codec | The format of the picture. **Automatic** takes the site's best version. **H.264** plays everywhere, **H.265** and **VP9** are smaller, **AV1** is the smallest and needs a new device. |
+| Audio format | For Audio Only and Music. **MP3** plays everywhere, **M4A** and **Opus** sound better at the same size, **FLAC** is large, **Original** is not converted. |
+| Output folder | Where files go. Click the path to change it. |
+| One folder per channel | Sorts downloads into a folder named after the channel. |
+| Browser cookies | Uses the sign-in of the chosen browser, for private, members-only or age-restricted videos. **None** at first. On Windows, close that browser first. |
+
+### Advanced
+
+| Setting | What it means |
+| --- | --- |
+| Container | The type of the video file. **mp4** (at first) plays nearly everywhere, **mkv** can hold everything, **webm** is meant for websites. |
+| Sound in videos | The audio format inside videos. **Automatic** keeps what the site has. |
+| Format ID | Picks one exact version from the list the site offers, instead of the quality above. |
+| Embed metadata, thumbnail, chapters, subtitles | Puts title and channel, the preview picture, chapter marks or subtitles into the file. All off at first. |
+| Subtitle languages | Language codes with commas, such as `en.*,de`. |
+| SponsorBlock | Cuts out parts of YouTube videos that other viewers have marked: **Sponsor**, **Self-promo**, **Intro**, **Outro**, or **Interaction** (calls to subscribe). |
+| Scope | What to do with a video link that belongs to a playlist: only the **single video**, or the whole **playlist**. |
+| Playlist items | Which entries to load, such as `1-5,8`. Empty means all. |
+| File names, Output template | How files are named: a ready-made pattern, or your own in yt-dlp's notation. |
+| Browser profile, cookies.txt file | For a browser with several profiles, or cookies saved to a file. |
+| YouTube player client | Leave it on **Auto** unless YouTube downloads stop working. |
+| Speed limit | For example `2M` for 2 MB per second. Empty means no limit. Clips are not slowed down. |
+| Proxy | Sends downloads through another server, such as `http://host:8080`. |
+| Extra CLI flags | Further yt-dlp options for people who know them. Options that would start other programs are blocked. |
+| Command | Shows the exact yt-dlp command that will run. |
+
+### Queue
+
+| Setting | What it means |
+| --- | --- |
+| Night downloads | Downloads start only between two times, such as 01:00 and 06:00. The app has to stay open and the computer awake. **Start now** makes an exception. |
+| When finished (Advanced) | Play a sound, open the folder, or put the computer to sleep. |
+
+### Following
+
+| Setting | What it means |
+| --- | --- |
+| Quality, Video codec, Folder | Each followed account has its own. |
+| Download new videos automatically | Without it, new videos are only listed and you choose. |
+| Rules: only certain videos | Under **Edit**: words the title must or must not contain, a shortest and longest length, and **Skip Shorts**. |
+| Check when the app starts | Looks for new videos at each start. Off at first; **Check all** does it at any time. |
+| Back up, Restore | Saves the followed accounts to a file and adds them again. |
+
+**Tell me about new versions**, at the bottom of the window, is on at first.
+
 ## Privacy
 
-The app only talks to the sites of your links, and to GitHub when yt-dlp is updated. Once per start the app asks GitHub whether there is a newer version. This can be turned off, and nothing is installed by itself. Settings, history and followed accounts stay on the computer. If something goes wrong, **Copy report** puts a short text on the clipboard without file names or
+The app only talks to the sites of your links, and to GitHub when yt-dlp is updated. With SponsorBlock on, its server is asked too. Once per start the app asks GitHub whether there is a newer version. This can be turned off, and nothing is installed by itself. Settings, history and followed accounts stay on the computer. If something goes wrong, **Copy report** puts a short text on the clipboard without file names or
 folders. Nothing is sent by itself.
 
 ## Good to know
@@ -132,7 +192,7 @@ See `build_macos.sh`, or run `scripts/fetch_binaries.sh` and then `cargo tauri b
 Set the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, commit, and push the tag `v<version>`.
 `.github/workflows/build-releases.yml` stops if the two do not match. It builds the three files into a draft,
 adds `SHA256SUMS.txt` and publishes the release once every build has succeeded. Started by hand,
-the workflow only builds and keeps the files for a few days, without a release.
+the workflow only builds and tests; it keeps nothing.
 
 ## License
 
