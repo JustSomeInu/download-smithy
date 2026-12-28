@@ -169,7 +169,7 @@ computer to sleep once every download is done. All are off by default. Sleep wai
 with a large Cancel button. It does not happen if a download failed or was cancelled, while
 some still wait for the night, or if something new was started.
 
-A finished video has a "Send to" button when Cut Smithy or Shrink Smithy is installed and has
+A finished video has a "Send to" button when Cut, Shrink or Audio Smithy is installed and has
 been opened once, audio when Audio Smithy is.
 
 ### When a site stops working

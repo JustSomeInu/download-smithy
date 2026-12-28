@@ -322,7 +322,7 @@ fn targets(dir: &Path, files: &[PathBuf]) -> Vec<suite::Entry> {
         !files.is_empty() && files.iter().all(known)
     };
     let wanted: &[&str] = match (all(VIDEO), all(AUDIO)) {
-        (true, _) => &["cut-forge", "handbrake-gui"],
+        (true, _) => &["cut-forge", "handbrake-gui", "audio-editor"],
         (_, true) => &["audio-editor"],
         _ => return Vec::new(),
     };
@@ -581,7 +581,7 @@ mod tests {
             ids.sort();
             ids
         };
-        assert_eq!(ids(&["/v/a.mp4", "/v/b.MP4"]), ["cut-forge", "handbrake-gui"]);
+        assert_eq!(ids(&["/v/a.mp4", "/v/b.MP4"]), ["audio-editor", "cut-forge", "handbrake-gui"]);
         assert_eq!(ids(&["/v/a.mp3"]), ["audio-editor"]);
         for none in [&["/v/a.mp4", "/v/a.mp3"][..], &["/v/a.webm"], &["/v/a.vtt"], &[]] {
             assert!(ids(none).is_empty(), "{none:?}");
