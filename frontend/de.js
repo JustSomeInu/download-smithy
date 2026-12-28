@@ -490,4 +490,16 @@ const DE = {
   "Music": "Musik",
   "with cover": "mit Cover",
   "Saved as Artist / Album / 01 - Title, with cover, artist, album and year as far as the site names them. The link of an album or playlist saves all of its songs.": "Gespeichert als Interpret / Album / 01 - Titel, mit Cover, Interpret, Album und Jahr, soweit die Website sie nennt. Der Link eines Albums oder einer Playlist speichert alle Titel daraus.",
+
+  // Storage limit of a followed account
+  "Storage limit: move old videos to the trash": "Speicherlimit: alte Videos in den Papierkorb",
+  "Keep at most, in GB": "Höchstens behalten, in GB",
+  "no limit": "kein Limit",
+  "Empty means no limit. Each time a new video of this account is finished, the oldest ones go to the trash until the rest fits. The newest always stays. Not counted and never touched: videos downloaded by hand in the Download tab, from before the app had this limit, or removed from the history.": "Leer heißt kein Limit. Immer wenn ein neues Video dieses Abos fertig ist, kommen die ältesten in den Papierkorb, bis der Rest passt. Das neueste bleibt immer. Nicht gezählt und nie angetastet werden Videos, die von Hand unter „Download“ geladen wurden, aus der Zeit vor diesem Limit stammen oder aus dem Verlauf entfernt wurden.",
+  "{used} of {limit} used": "{used} von {limit} belegt",
+  "{title}: {n} old video moved to the trash ({size})": "{title}: {n} altes Video in den Papierkorb gelegt ({size})",
+  "{title}: {n} old videos moved to the trash ({size})": "{title}: {n} alte Videos in den Papierkorb gelegt ({size})",
+  "Moved to the trash": "Im Papierkorb",
+  "By the storage limit of the followed account": "Durch das Speicherlimit des Abos",
+  "Storage limit: an old video could not be moved to the trash, so it stays: {error}": "Speicherlimit: Ein altes Video konnte nicht in den Papierkorb gelegt werden und bleibt: {error}",
 };

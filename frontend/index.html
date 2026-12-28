@@ -467,6 +467,11 @@
           </div>
           <p class="hint">Put commas between words. Other videos are neither listed nor downloaded. If the length cannot be found out, the video is listed, but not downloaded automatically. When the rules change, videos left out before are looked at again.</p>
         </details>
+        <details class="s-rules s-limit field">
+          <summary>Storage limit: move old videos to the trash</summary>
+          <label class="field-label field">Keep at most, in GB<input type="number" name="limit" min="0" step="any" placeholder="no limit"></label>
+          <p class="hint">Empty means no limit. Each time a new video of this account is finished, the oldest ones go to the trash until the rest fits. The newest always stays. Not counted and never touched: videos downloaded by hand in the Download tab, from before the app had this limit, or removed from the history.</p>
+        </details>
         <p class="msg error" role="alert" hidden></p>
         <div class="row-foot">
           <button type="submit" class="btn small">Save</button>

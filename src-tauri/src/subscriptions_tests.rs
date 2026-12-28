@@ -30,6 +30,7 @@ fn sub(url: &str, baseline: &[&str], limit: usize) -> Subscription {
         truncated: base.truncated,
         account: None,
         rules: Rules::default(),
+        limit_gb: 0.0,
         left_out: Vec::new(),
     }
 }
@@ -339,7 +340,7 @@ mod accounts {
         let night = crate::schedule::tests::window("01:00", "06:00");
         let noon = |w: crate::schedule::Window| w.gate(&chrono::DateTime::from_timestamp(12 * 3600, 0).unwrap());
         let queue = Queue::start(Box::new(|_, _| {}), None, Some(night), Box::new(noon));
-        let subs = Subscriptions::new(queue.clone(), Arc::new(History::open(None)), Box::new(|_, _| {}), None);
+        let subs = Subscriptions::new(queue.clone(), Arc::new(History::open(None)), Box::new(|_, _| {}), Box::new(|_| Err("no trash here".into())), None);
         Rig { subs, queue, dir, bins }
     }
 
@@ -661,7 +662,7 @@ fn automatic_downloads_wait_for_the_night() {
         let night = crate::schedule::tests::window("01:00", "06:00");
         let noon = |w: crate::schedule::Window| w.gate(&chrono::DateTime::from_timestamp(12 * 3600, 0).unwrap());
         let queue = Queue::start(Box::new(|_, _| {}), None, Some(night), Box::new(noon));
-        let subs = Subscriptions::new(queue.clone(), Arc::new(History::open(None)), Box::new(|_, _| {}), None);
+        let subs = Subscriptions::new(queue.clone(), Arc::new(History::open(None)), Box::new(|_, _| {}), Box::new(|_| Err("no trash here".into())), None);
         let mut s = sub(CHANNEL, &["a"], 60);
         s.auto = true;
         s.opts.output_dir = std::env::temp_dir().to_string_lossy().into_owned();
@@ -720,7 +721,7 @@ fn real_ytdlp_checks_and_downloads() {
             Box::new(|window| window.gate(&chrono::Local::now())),
         );
         let store = conf.join("subscriptions.json");
-        let open = || Subscriptions::new(queue.clone(), history.clone(), Box::new(|_, _| {}), Some(store.clone()));
+        let open = || Subscriptions::new(queue.clone(), history.clone(), Box::new(|_, _| {}), Box::new(|_| Err("no trash here".into())), Some(store.clone()));
         let subs = open();
         let request = |name: &str, auto: bool| AddRequest {
             opts: DownloadOptions {
@@ -807,7 +808,7 @@ fn a_restored_backup_brings_no_old_videos_and_changes_nobody() {
     let manager = |name: &str| {
         let queue = Queue::start(Box::new(|_, _| {}), None, None, Box::new(|w| w.gate(&chrono::Local::now())));
         let store = Some(tmp.path().join(format!("{name}.json")));
-        Subscriptions::new(queue, Arc::new(History::open(None)), Box::new(|_, _| {}), store)
+        Subscriptions::new(queue, Arc::new(History::open(None)), Box::new(|_, _| {}), Box::new(|_| Err("no trash here".into())), store)
     };
     let old = manager("old");
     let mut a = sub(CHANNEL, &["c", "b", "a"], 3);
@@ -898,4 +899,157 @@ fn real_ytdlp_saves_an_album() {
             assert_eq!(tags[key], value, "{key}: {tags}");
         }
     });
+}
+
+// --------------------------------------------------------------------------
+// The storage limit
+// --------------------------------------------------------------------------
+
+mod storage {
+    use super::*;
+    use crate::history::Record;
+
+    const MB: usize = 1024 * 1024;
+
+    struct Rig {
+        subs: Arc<Subscriptions>,
+        history: Arc<History>,
+        events: Arc<Mutex<Vec<(String, Value)>>>,
+        tmp: tempfile::TempDir,
+    }
+
+    /// The "trash" is a folder; a file called "stuck…" cannot go there.
+    fn rig(limit_mb: f64) -> Rig {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("trash");
+        std::fs::create_dir(&bin).unwrap();
+        let history = Arc::new(History::open(None));
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let log = events.clone();
+        let queue = Queue::start(Box::new(|_, _| {}), None, None, Box::new(|w| w.gate(&chrono::Local::now())));
+        let subs = Subscriptions::new(
+            queue,
+            history.clone(),
+            Box::new(move |event, payload| log.lock().unwrap().push((event.to_string(), payload))),
+            Box::new(move |file| {
+                let name = file.file_name().unwrap();
+                if name.to_string_lossy().starts_with("stuck") {
+                    return Err("no trash on this drive".into());
+                }
+                std::fs::rename(file, bin.join(name)).map_err(|err| err.to_string())
+            }),
+            None,
+        );
+        let mut s = sub(CHANNEL, &[], 60);
+        s.limit_gb = limit_mb / 1024.0;
+        s.opts.output_dir = tmp.path().to_string_lossy().into_owned();
+        subs.lock().subs.push(s);
+        Rig { subs, history, events, tmp }
+    }
+
+    impl Rig {
+        fn download(&self, name: &str, mb: usize, followed: Option<&str>) {
+            let file = self.tmp.path().join(name);
+            std::fs::write(&file, vec![0; mb * MB]).unwrap();
+            self.history.record(Record {
+                id: name.into(),
+                title: name.into(),
+                finished: queue::now(),
+                output_dir: String::new(),
+                files: vec![file.to_string_lossy().into_owned()],
+                videos: Vec::new(),
+                partial: false,
+                account: None,
+                followed: followed.map(str::to_string),
+                trashed: false,
+                opts: DownloadOptions { url: format!("https://e.com/{name}"), ..Default::default() },
+            });
+        }
+        fn files(&self, dir: &str) -> Vec<String> {
+            let all = std::fs::read_dir(self.tmp.path().join(dir)).unwrap().flatten().filter(|e| e.path().is_file());
+            let mut names: Vec<String> = all.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            names
+        }
+        fn note(&self) -> Option<String> {
+            self.subs.lock().subs[0].note.clone()
+        }
+    }
+
+    #[test]
+    fn the_oldest_videos_go_to_the_trash_until_the_rest_fits() {
+        let r = rig(3.0);
+        r.download("0-hand", 2, None);
+        r.download("0-other", 2, Some("other"));
+        for name in ["1", "2", "3", "4"] {
+            r.download(name, 1, Some("s"));
+        }
+        r.download("5", 1, Some("s"));
+        r.subs.tidy("s");
+        assert_eq!(r.files("trash"), ["1", "2"]);
+        assert_eq!(r.files("."), ["0-hand", "0-other", "3", "4", "5"]);
+        let event = r.events.lock().unwrap().iter().find(|(e, _)| e == "subs:trashed").unwrap().1.clone();
+        assert_eq!((&event["title"], &event["count"], &event["bytes"]), (&json!("Chan"), &json!(2), &json!(2 * MB)));
+        assert_eq!(r.subs.snapshot()["items"][0]["used"], json!(3 * MB));
+        assert_eq!(r.note(), None);
+        r.subs.tidy("s");
+        assert_eq!(r.files("trash").len(), 2, "exactly at the limit is fine");
+    }
+
+    #[test]
+    fn without_a_limit_nothing_is_touched() {
+        let r = rig(0.0);
+        r.download("1", 1, Some("s"));
+        r.download("2", 1, Some("s"));
+        r.subs.tidy("s");
+        r.subs.tidy("gone");
+        assert!(r.files("trash").is_empty());
+        assert_eq!(r.subs.snapshot()["items"][0]["used"], Value::Null);
+    }
+
+    #[test]
+    fn the_newest_video_always_stays() {
+        let r = rig(1.0);
+        r.download("1", 1, Some("s"));
+        r.download("2", 3, Some("s"));
+        r.subs.tidy("s");
+        assert_eq!((r.files("trash"), r.files(".")), (vec!["1".to_string()], vec!["2".to_string()]));
+    }
+
+    #[test]
+    fn a_file_the_trash_refuses_stays_and_the_user_is_told() {
+        let r = rig(1.0);
+        r.download("stuck", 1, Some("s"));
+        r.download("2", 1, Some("s"));
+        r.download("3", 1, Some("s"));
+        r.subs.tidy("s");
+        r.subs.tidy("s");
+        assert_eq!(r.files("."), ["2", "3", "stuck"], "no younger one goes in its place");
+        assert_eq!(r.note().unwrap().matches("no trash on this drive").count(), 1, "said once");
+        assert!(r.events.lock().unwrap().iter().all(|(e, _)| e != "subs:trashed"));
+    }
+
+    #[test]
+    fn the_limit_is_changed_like_the_other_settings() {
+        let r = rig(0.0);
+        let set = |json: Value| r.subs.update("s", serde_json::from_value(json).unwrap()).unwrap()["limit_gb"].clone();
+        r.download("1", 1, Some("s"));
+        r.download("2", 1, Some("s"));
+        assert_eq!(set(json!({ "limit_gb": 0.0001 })), 0.0001);
+        assert_eq!(r.files("."), ["1", "2"], "a slip can still be corrected: only the next download applies it");
+        assert_eq!(set(json!({ "auto": true })), 0.0001);
+        assert_eq!(set(json!({ "limit_gb": -5 })), 0.0);
+    }
+
+    #[test]
+    fn a_backup_keeps_the_limit() {
+        let r = rig(2048.0);
+        let file = r.tmp.path().join("backup.json");
+        r.subs.back_up(&file).unwrap();
+        let other = rig(0.0);
+        other.subs.lock().subs.clear();
+        let opts = DownloadOptions { output_dir: other.tmp.path().to_string_lossy().into_owned(), ..Default::default() };
+        other.subs.restore(&file, &opts).unwrap();
+        assert_eq!(other.subs.lock().subs[0].limit_gb, 2.0);
+    }
 }

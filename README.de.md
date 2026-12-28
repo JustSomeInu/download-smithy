@@ -111,6 +111,7 @@ Einfach hat es keine Wirkung. Die Auswahl wird gemerkt.
 | Qualität, Videocodec, Ordner | Für jedes Abo einzeln. |
 | Neue Videos automatisch laden | Ohne diese Wahl werden neue Videos nur aufgelistet. |
 | Regeln: nur bestimmte Videos | Unter **Bearbeiten**: Wörter, die im Titel vorkommen oder fehlen müssen, kürzeste und größte Länge sowie **Shorts auslassen**. |
+| Speicherlimit | Unter **Bearbeiten**, in GB. Ist ein neues Video des Abos fertig, kommen die ältesten in den Papierkorb, bis der Rest passt. Anfangs aus. Das neueste bleibt immer, und von Hand unter „Download“ geladene Videos werden nie angetastet. |
 | Beim Start der App prüfen | Sucht bei jedem Start nach neuen Videos. Anfangs aus; **Alle prüfen** geht jederzeit. |
 | Sichern, Wiederherstellen | Speichert die Abos in eine Datei und fügt sie wieder hinzu. |
 

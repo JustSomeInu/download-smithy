@@ -27,6 +27,7 @@ mod sites;
 mod subscriptions;
 #[allow(dead_code)] // shared between apps, this one only sends
 mod suite;
+mod trash;
 mod update;
 mod window;
 
@@ -73,9 +74,19 @@ pub fn run() {
             let queue = queue::Queue::start(
                 Box::new(move |event, payload| {
                     if event == "queue:done" {
-                        if let Ok(record) = serde_json::from_value(payload["record"].clone()) {
+                        if let Ok(record) = serde_json::from_value::<history::Record>(payload["record"].clone()) {
+                            let followed = record.followed.clone();
                             recorder.record(record);
                             let _ = events.emit("history:changed", ());
+                            if let Some(id) = followed {
+                                // The queue waits for this function, the trash may take a while.
+                                let app = events.clone();
+                                tauri::async_runtime::spawn_blocking(move || {
+                                    if let Some(subs) = app.try_state::<Arc<subscriptions::Subscriptions>>() {
+                                        subs.tidy(&id);
+                                    }
+                                });
+                            }
                         }
                     }
                     if event == "queue:item" && matches!(payload["status"].as_str(), Some("queued" | "downloading")) {
@@ -99,6 +110,7 @@ pub fn run() {
                 Box::new(move |event, payload| {
                     let _ = events.emit(event, payload);
                 }),
+                Box::new(trash::put),
                 Some(dir.join("subscriptions.json")),
             );
             app.manage(history);

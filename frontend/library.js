@@ -98,6 +98,7 @@ function renderSub({ data: d, el }) {
   el.querySelector(".row-note").textContent = [
     d.last_checked ? t("Checked {date}", { date: fmtDate(d.last_checked) }) : t("Not checked yet"),
     d.new.length && t("{n} new", { n: d.new.length }),
+    d.limit_gb && t("{used} of {limit} used", { used: fmtBytes(d.used), limit: fmtBytes(d.limit_gb * 2 ** 30) }),
     d.waiting && t("{n} live or upcoming", { n: d.waiting }),
     d.left_out && t("{n} left out by the rules", { n: d.left_out }),
   ].filter(Boolean).join(" · ");
@@ -138,7 +139,9 @@ function wireSub(entry) {
     form.elements.max.value = rules.max_minutes ?? "";
     form.elements.shorts.checked = rules.skip_shorts;
     show(form.querySelector(".s-shorts"), d.site === "YouTube" && !/\/shorts\/?$/.test(d.url));
-    form.querySelector(".s-rules").open = !!(rules.words || rules.not_words || rules.min_minutes || rules.max_minutes || rules.skip_shorts);
+    form.querySelector(".s-rules:not(.s-limit)").open = !!(rules.words || rules.not_words || rules.min_minutes || rules.max_minutes || rules.skip_shorts);
+    form.elements.limit.value = d.limit_gb || "";
+    form.querySelector(".s-limit").open = !!d.limit_gb;
     setOpen(true);
     form.elements.title.focus();
   });
@@ -154,6 +157,7 @@ function wireSub(entry) {
       max_minutes: f.max.valueAsNumber || null,
       skip_shorts: f.shorts.checked,
     };
+    req.limit_gb = f.limit.valueAsNumber || 0;
     if (f.copy.checked) req.opts = { ...payload(), url: "" };
     try {
       upsertSub(await call("update_subscription", { id, req }));
@@ -318,6 +322,14 @@ $("check-on-start").addEventListener("change", async (e) => {
   try { await call("put_config", { update: { check_subscriptions_on_start: e.target.checked } }); }
   catch (err) { e.target.checked = !e.target.checked; showToast(err.message, "error", { raw: err.raw }); }
 });
+
+/** Files disappeared without a click, so say so. */
+function videosTrashed({ title, count, bytes }) {
+  historyChanged();
+  showToast(tn(count, "{title}: {n} old video moved to the trash ({size})", "{title}: {n} old videos moved to the trash ({size})", { title, size: fmtBytes(bytes) }), "ok", {
+    action: { label: t("Show"), run: () => setView("history") },
+  });
+}
 
 function updateSubsChrome() {
   const total = [...subs.values()].reduce((n, { data }) => n + data.new.length, 0);
@@ -502,8 +514,10 @@ function historyRow(d) {
   text(".h-file", d.files.length > 1 ? t("{n} files → {folder}", { n: d.files.length, folder: d.output_dir }) : d.files[0]);
   text(".row-note", `${fmtDate(d.finished)} · ${summaryText(d.summary)}`);
   const badge = el.querySelector(".badge");
-  badge.textContent = d.exists ? t("Partial") : t("File missing");
-  badge.classList.toggle("failed", !d.exists);
+  const gone = d.trashed ? t("Moved to the trash") : t("File missing");
+  badge.textContent = d.exists ? t("Partial") : gone;
+  if (d.trashed) badge.title = t("By the storage limit of the followed account");
+  badge.classList.toggle("failed", !d.exists && !d.trashed);
   show(badge, !d.exists || d.partial);
 
   el.querySelector(".h-open").disabled = !d.exists;
@@ -564,6 +578,7 @@ booted.then(async () => {
   await listen("history:changed", historyChanged);
   await listen("subs:item", (e) => upsertSub(e.payload));
   await listen("subs:removed", (e) => removeSub(e.payload.id));
+  await listen("subs:trashed", (e) => videosTrashed(e.payload));
   await listen("subs:check", (e) => renderCheck(e.payload, { announce: true }));
   setView(VIEWS.includes(state.lastView) ? state.lastView : "download");
   state.started = true;

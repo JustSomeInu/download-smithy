@@ -4966,6 +4966,7 @@ dependencies = [
  "gtk",
  "indexmap 2.15.0",
  "libc",
+ "objc2-foundation",
  "regex",
  "serde",
  "serde_json",
@@ -4981,6 +4982,8 @@ dependencies = [
  "tokio",
  "ureq",
  "uuid",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

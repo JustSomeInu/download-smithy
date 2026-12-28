@@ -4,6 +4,7 @@
 //! download appends a line instead of rewriting the file. Removing entries
 //! never touches the downloaded files.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -35,6 +36,13 @@ pub struct Record {
     pub partial: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<Account>,
+    /// The subscription it was downloaded for. Only these count towards its
+    /// storage limit and may be moved to the trash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub followed: Option<String>,
+    /// The storage limit moved its files to the trash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trashed: bool,
     pub opts: DownloadOptions,
 }
 
@@ -59,6 +67,7 @@ impl Record {
             "files": self.files,
             "partial": self.partial,
             "account": self.account,
+            "trashed": self.trashed,
             "exists": self.existing_file().is_some(),
         })
     }
@@ -68,6 +77,13 @@ impl Record {
         let text = format!("{}\n{}\n{}", self.title, self.opts.url, self.files.join("\n")).to_lowercase();
         words.iter().all(|w| text.contains(w.as_str()))
     }
+}
+
+/// What is left on the disk of a download for a followed account.
+pub struct Kept {
+    pub id: String,
+    pub files: Vec<PathBuf>,
+    pub bytes: u64,
 }
 
 #[derive(Default)]
@@ -149,9 +165,15 @@ impl History {
         record.files = unique;
         let mut g = self.lock();
         // Downloading the same thing again moves it to the top.
-        let before = g.records.len();
-        g.records.retain(|r| r.opts.url != record.opts.url || !r.files.iter().all(|f| record.files.contains(f)));
-        let replaced = g.records.len() != before;
+        let (old, kept): (Vec<Record>, Vec<Record>) = std::mem::take(&mut g.records)
+            .into_iter()
+            .partition(|r| r.opts.url == record.opts.url && r.files.iter().all(|f| record.files.contains(f)));
+        g.records = kept;
+        let replaced = !old.is_empty();
+        // What the user once downloaded by hand stays theirs.
+        if old.iter().any(|r| r.followed.is_none()) {
+            record.followed = None;
+        }
         g.records.push(record.clone());
         self.report(if replaced { self.rewrite(&g.records) } else { self.append(&record) });
     }
@@ -186,13 +208,57 @@ impl History {
     pub fn downloaded(&self, videos: &[Vec<String>], preset: Preset) -> Vec<bool> {
         let g = self.lock();
         let audio = preset.is_audio();
-        let keys: std::collections::HashSet<String> = g
+        let keys: HashSet<String> = g
             .records
             .iter()
             .filter(|r| r.opts.preset.is_audio() == audio && matches!(r.opts.clip(), Ok(None)))
             .flat_map(|r| r.videos.iter().cloned().chain([links::link_key(&r.opts.url, r.opts.is_playlist())]))
             .collect();
         videos.iter().map(|v| v.iter().any(|k| keys.contains(k))).collect()
+    }
+
+    /// Downloads for a subscription whose files still exist, oldest first. Files
+    /// that any other download saved too are left out.
+    pub fn followed(&self, sub: &str) -> Vec<Kept> {
+        let (mut own, mut taken) = {
+            let g = self.lock();
+            let (own, others): (Vec<&Record>, Vec<&Record>) =
+                g.records.iter().partition(|r| r.followed.as_deref() == Some(sub));
+            let taken: HashSet<String> = others.iter().flat_map(|r| r.files.iter().cloned()).collect();
+            (own.into_iter().map(|r| (r.id.clone(), r.finished, r.files.clone())).collect::<Vec<_>>(), taken)
+        };
+        own.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut found: Vec<Kept> = Vec::new();
+        for (id, _, files) in own {
+            let mut kept = Kept { id, files: Vec::new(), bytes: 0 };
+            for file in files {
+                // One path written twice holds the newest download.
+                if !taken.insert(file.clone()) {
+                    continue;
+                }
+                let path = PathBuf::from(file);
+                if let Some(meta) = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file()) {
+                    kept.bytes += meta.len();
+                    kept.files.push(path);
+                }
+            }
+            if !kept.files.is_empty() {
+                found.push(kept);
+            }
+        }
+        found.reverse();
+        found
+    }
+
+    /// The files of an entry are in the trash now. If the user takes them out
+    /// again, they do not count any more.
+    pub fn trashed(&self, id: &str) -> std::io::Result<()> {
+        let mut g = self.lock();
+        if let Some(record) = g.records.iter_mut().find(|r| r.id == id) {
+            record.followed = None;
+            record.trashed = true;
+        }
+        self.rewrite(&g.records)
     }
 
     /// Remove one entry, or all of them without an `id`. Returns how many.
@@ -254,6 +320,8 @@ mod tests {
             videos: vec![format!("youtube:{id}")],
             partial: false,
             account: None,
+            followed: None,
+            trashed: false,
             opts: DownloadOptions { url: url.into(), ..Default::default() },
         }
     }
@@ -357,5 +425,67 @@ mod tests {
         // Another format of the same video is a separate file, so both stay.
         h.record(record("c", "https://e.com/list", 3.0));
         assert_eq!(ids(&h, ""), ["c", "b"]);
+    }
+
+    /// A followed download with real files of `size` bytes each.
+    fn kept(dir: &Path, sub: Option<&str>, id: &str, finished: f64, names: &[&str]) -> Record {
+        let files = names.iter().map(|n| dir.join(n).to_string_lossy().into_owned()).collect::<Vec<_>>();
+        for file in &files {
+            std::fs::write(file, [0; 10]).unwrap();
+        }
+        Record { files, followed: sub.map(str::to_string), ..record(id, &format!("https://e.com/{id}"), finished) }
+    }
+
+    fn found(h: &History, sub: &str) -> Vec<(String, usize, u64)> {
+        h.followed(sub).into_iter().map(|d| (d.id, d.files.len(), d.bytes)).collect()
+    }
+
+    #[test]
+    fn only_files_downloaded_for_a_followed_account_count() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = History::open(None);
+        h.record(kept(tmp.path(), Some("s"), "b", 2.0, &["b.mp4", "b2.mp4"]));
+        h.record(kept(tmp.path(), Some("s"), "a", 1.0, &["a.mp4"]));
+        h.record(kept(tmp.path(), Some("other"), "c", 3.0, &["c.mp4"]));
+        h.record(kept(tmp.path(), None, "d", 4.0, &["d.mp4"]));
+        h.record(kept(tmp.path(), Some("s"), "gone", 5.0, &["gone.mp4"]));
+        std::fs::remove_file(tmp.path().join("gone.mp4")).unwrap();
+        assert_eq!(found(&h, "s"), [("a".into(), 1, 10), ("b".into(), 2, 20)], "oldest first");
+    }
+
+    #[test]
+    fn a_file_somebody_else_downloaded_too_does_not_count() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = History::open(None);
+        h.record(kept(tmp.path(), None, "hand", 1.0, &["x.mp4"]));
+        h.record(kept(tmp.path(), Some("s"), "a", 2.0, &["x.mp4"]));
+        h.record(kept(tmp.path(), Some("other"), "b", 3.0, &["y.mp4"]));
+        h.record(kept(tmp.path(), Some("s"), "c", 4.0, &["y.mp4"]));
+        assert!(found(&h, "s").is_empty());
+        // The same link again replaces the entry, but not what is known about the file.
+        let again = |sub: Option<&str>, at| Record { opts: record("hand", "https://e.com/hand", 0.0).opts, ..kept(tmp.path(), sub, "again", at, &["x.mp4"]) };
+        h.record(again(Some("s"), 5.0));
+        assert!(found(&h, "s").is_empty(), "downloaded by hand first");
+    }
+
+    #[test]
+    fn a_file_written_twice_belongs_to_the_newest_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        let h = History::open(None);
+        h.record(kept(tmp.path(), Some("s"), "a", 1.0, &["latest.mp4"]));
+        h.record(kept(tmp.path(), Some("s"), "b", 2.0, &["latest.mp4"]));
+        assert_eq!(found(&h, "s"), [("b".into(), 1, 10)]);
+    }
+
+    #[test]
+    fn what_was_moved_to_the_trash_is_left_alone_if_it_comes_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("history.jsonl");
+        let h = History::open(Some(path.clone()));
+        h.record(kept(tmp.path(), Some("s"), "a", 1.0, &["a.mp4"]));
+        h.trashed("a").unwrap();
+        let h = History::open(Some(path));
+        assert!(found(&h, "s").is_empty());
+        assert_eq!(h.list("", 0, 9)["entries"][0]["trashed"], true);
     }
 }

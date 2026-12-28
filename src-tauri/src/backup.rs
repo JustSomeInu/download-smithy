@@ -61,6 +61,8 @@ struct Saved {
     #[serde(default)]
     rules: Rules,
     #[serde(default)]
+    limit_gb: f64,
+    #[serde(default)]
     left_out: Vec<Video>,
 }
 
@@ -116,6 +118,7 @@ pub fn write(subs: &[Subscription]) -> Vec<u8> {
                 truncated: s.truncated,
                 account: s.account.clone(),
                 rules: s.rules.clone(),
+                limit_gb: s.limit_gb,
                 left_out: clean(&s.left_out),
             }
         })
@@ -188,6 +191,7 @@ fn restore(saved: Saved, current: &DownloadOptions) -> ApiResult<Subscription> {
         truncated: saved.truncated,
         account: saved.account,
         rules,
+        limit_gb: super::checked_limit(saved.limit_gb),
         left_out: checked(saved.left_out, MAX_LEFT_OUT)?,
     };
     sub.set_opts(opts)?;

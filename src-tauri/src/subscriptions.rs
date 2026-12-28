@@ -14,9 +14,14 @@
 //! Rules (`rules.rs`) say which new videos are wanted. The others count as seen
 //! and are kept in `left_out`, so that changed rules can bring them back.
 //!
+//! A storage limit moves the oldest videos of an account to the trash whenever a
+//! new one is finished (`tidy`). It knows its videos from the history, where
+//! each download for a subscription names it.
+//!
 //! Events for the frontend:
 //!   subs:item     full subscription JSON (added or changed)
 //!   subs:removed  {id}
+//!   subs:trashed  the storage limit moved videos to the trash: {title, count, bytes}
 //!   subs:check    progress of the running check, or its result (`running`: false)
 
 use std::collections::{HashMap, HashSet};
@@ -38,6 +43,7 @@ use crate::metadata;
 use crate::options::{self, DownloadOptions, Preset, VideoCodec};
 use crate::queue::{self, Emit, Queue, Sig};
 use crate::sites::{self, Account, Page};
+use crate::trash::Trash;
 
 #[path = "backup.rs"]
 mod backup;
@@ -137,6 +143,9 @@ pub struct Subscription {
     /// Which new videos are wanted.
     #[serde(default)]
     pub rules: Rules,
+    /// How much space its downloads may take, in GB (2^30 bytes); 0 is no limit.
+    #[serde(default)]
+    pub limit_gb: f64,
     /// New videos the rules left out, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<Video>,
@@ -551,6 +560,7 @@ pub struct UpdateRequest {
     pub output_dir: Option<String>,
     pub channel_folders: Option<bool>,
     pub rules: Option<Rules>,
+    pub limit_gb: Option<f64>,
     /// Replaces all download settings before the single ones above apply.
     pub opts: Option<DownloadOptions>,
 }
@@ -606,6 +616,9 @@ pub struct Subscriptions {
     queue: Arc<Queue>,
     history: Arc<History>,
     emit: Emit,
+    trash: Trash,
+    /// Held while old videos are moved to the trash.
+    tidying: Mutex<()>,
     store: Option<PathBuf>,
     /// yt-dlp processes to stop when the app exits.
     pids: Mutex<HashSet<u32>>,
@@ -635,6 +648,11 @@ fn already_following(sub: &Subscription) -> ApiError {
     ApiError::new(format!("Already following {}", sub.title))
 }
 
+/// Anything that is not a size switches the limit off.
+fn checked_limit(gb: f64) -> f64 {
+    if gb.is_finite() && gb > 0.0 { gb } else { 0.0 }
+}
+
 fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
@@ -660,10 +678,10 @@ impl Inner {
 }
 
 impl Subscriptions {
-    pub fn new(queue: Arc<Queue>, history: Arc<History>, emit: Emit, store: Option<PathBuf>) -> Arc<Self> {
+    pub fn new(queue: Arc<Queue>, history: Arc<History>, emit: Emit, trash: Trash, store: Option<PathBuf>) -> Arc<Self> {
         let subs = store.as_deref().map(load).unwrap_or_default();
         let inner = Inner { subs, check: json!({ "running": false }), ..Default::default() };
-        Arc::new(Self { inner: Mutex::new(inner), queue, history, emit, store, pids: Mutex::default() })
+        Arc::new(Self { inner: Mutex::new(inner), queue, history, emit, trash, tidying: Mutex::default(), store, pids: Mutex::default() })
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -715,6 +733,8 @@ impl Subscriptions {
             "note": s.note,
             "waiting": s.waiting,
             "rules": s.rules,
+            "limit_gb": s.limit_gb,
+            "used": (s.limit_gb > 0.0).then(|| self.history.followed(&s.id).iter().map(|d| d.bytes).sum::<u64>()),
             "left_out": s.left_out.len(),
             "left_out_titles": s.left_out.iter().take(20).map(|v| &v.title).collect::<Vec<_>>(),
         })
@@ -780,6 +800,7 @@ impl Subscriptions {
             truncated: false,
             account: None,
             rules: Rules::default(),
+            limit_gb: 0.0,
             left_out: Vec::new(),
         };
         sub.set_opts(req.opts)?;
@@ -995,6 +1016,7 @@ impl Subscriptions {
             if let Some(rules) = rules {
                 current.set_rules(rules);
             }
+            current.limit_gb = req.limit_gb.map_or(current.limit_gb, checked_limit);
             if let Some(title) = req.title.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
                 current.title = title.chars().take(300).collect();
             }
@@ -1074,7 +1096,7 @@ impl Subscriptions {
             let opts = DownloadOptions { url: video.url.clone(), single_only, ..opts.clone() };
             // Without a title the queue takes it over once the download starts.
             let title = (!video.untitled()).then(|| video.title.clone());
-            match self.queue.add(opts, title, None, bins) {
+            match self.queue.add_for(Some(id.to_string()), opts, title, None, bins) {
                 Ok(_) => queued += 1,
                 Err(err) => {
                     error.get_or_insert(err);
@@ -1091,6 +1113,48 @@ impl Subscriptions {
         }
         self.changed(id)?;
         Ok((queued, error))
+    }
+
+    /// A download for this subscription ended: move its oldest videos to the
+    /// trash until the rest fits the storage limit. The newest always stays.
+    pub fn tidy(&self, id: &str) {
+        let _one = self.tidying.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(sub) = self.lock().find(id).cloned() else { return };
+        if sub.limit_gb <= 0.0 {
+            return;
+        }
+        let limit = (sub.limit_gb * f64::from(1 << 30)) as u64;
+        let mut kept = self.history.followed(id);
+        let mut used: u64 = kept.iter().map(|d| d.bytes).sum();
+        kept.pop();
+        let (mut count, mut bytes) = (0, 0);
+        let mut failed = None;
+        for download in kept {
+            if used <= limit {
+                break;
+            }
+            if let Err(err) = download.files.iter().try_for_each(|file| (self.trash)(file)) {
+                failed = Some(err);
+                break; // a younger one must not go in its place
+            }
+            if let Err(err) = self.history.trashed(&download.id) {
+                eprintln!("[ytdlp-gui] could not save the history: {err}");
+            }
+            used -= download.bytes;
+            bytes += download.bytes;
+            count += 1;
+        }
+        if let Some(err) = failed {
+            if let Ok(sub) = self.lock().find(id) {
+                if !sub.note.as_deref().is_some_and(|n| n.contains(&err)) {
+                    sub.add_note(&format!("Storage limit: an old video could not be moved to the trash, so it stays: {err}"));
+                }
+            }
+        }
+        let _ = self.changed(id);
+        if count > 0 {
+            (self.emit)("subs:trashed", json!({ "title": sub.title, "count": count, "bytes": bytes }));
+        }
     }
 
     // ---- checking ---------------------------------------------------------

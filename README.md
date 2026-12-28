@@ -112,6 +112,7 @@ no effect while the app is in Simple. Choices are remembered.
 | Quality, Video codec, Folder | Each followed account has its own. |
 | Download new videos automatically | Without it, new videos are only listed and you choose. |
 | Rules: only certain videos | Under **Edit**: words the title must or must not contain, a shortest and longest length, and **Skip Shorts**. |
+| Storage limit | Under **Edit**, in GB. When a new video of the account is finished, its oldest ones go to the trash until the rest fits. Off at first. The newest always stays, and videos downloaded by hand in the Download tab are never touched. |
 | Check when the app starts | Looks for new videos at each start. Off at first; **Check all** does it at any time. |
 | Back up, Restore | Saves the followed accounts to a file and adds them again. |
 

@@ -106,6 +106,8 @@ struct SavedItem {
     finished: Option<f64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     start_now: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    followed: Option<String>,
 }
 
 pub struct QueueItem {
@@ -140,6 +142,10 @@ pub struct QueueItem {
     cancel_requested: bool,
     /// The user started it by hand: it does not wait for the night.
     start_now: bool,
+    /// The subscription it is downloaded for.
+    followed: Option<String>,
+    /// yt-dlp found a file that was there before.
+    existed: bool,
 }
 
 impl QueueItem {
@@ -178,6 +184,8 @@ impl QueueItem {
             pid: None,
             cancel_requested: false,
             start_now: false,
+            followed: None,
+            existed: false,
         }
     }
 
@@ -197,6 +205,7 @@ impl QueueItem {
             started: self.started,
             finished: self.finished,
             start_now: self.start_now,
+            followed: self.followed.clone(),
         }
     }
 
@@ -235,6 +244,8 @@ impl QueueItem {
             pid: None,
             cancel_requested: false,
             start_now: saved.start_now,
+            followed: saved.followed,
+            existed: false,
         })
     }
 
@@ -257,6 +268,7 @@ impl QueueItem {
         self.pid = None;
         self.cancel_requested = false;
         self.start_now = false;
+        self.existed = false;
     }
 
     /// The history entry of a finished download; None if it saved nothing.
@@ -274,6 +286,9 @@ impl QueueItem {
             videos: self.videos.clone(),
             partial: self.status != Status::Completed,
             account: self.account.clone(),
+            // Not sure whose file it is: then it is not the subscription's.
+            followed: self.followed.clone().filter(|_| !self.existed),
+            trashed: false,
             opts: self.opts.clone(),
         })
     }
@@ -692,9 +707,21 @@ impl Queue {
         thumbnail: Option<String>,
         bins: &Binaries,
     ) -> ApiResult<Value> {
+        self.add_for(None, opts, title, thumbnail, bins)
+    }
+
+    /// `followed`: the subscription it is downloaded for.
+    pub fn add_for(
+        &self,
+        followed: Option<String>,
+        opts: DownloadOptions,
+        title: Option<String>,
+        thumbnail: Option<String>,
+        bins: &Binaries,
+    ) -> ApiResult<Value> {
         let out_dir = options::resolve_output_dir(&opts.output_dir)?;
         let cmd = options::build_download_cmd(&opts, &out_dir, bins)?;
-        let item = QueueItem::new(opts, cmd, title, thumbnail);
+        let item = QueueItem { followed, ..QueueItem::new(opts, cmd, title, thumbnail) };
         let id = item.id.clone();
         let json = item.to_json();
         {
@@ -1243,6 +1270,7 @@ impl Queue {
             self.emit_item(item);
             return;
         }
+        item.existed |= line.ends_with("has already been downloaded");
         item.is_list |= line.starts_with("[download] Downloading playlist:");
         if let Some(err) = line.strip_prefix("ERROR:") {
             *last_error = Some(err.trim().to_string());
