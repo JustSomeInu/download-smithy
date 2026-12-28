@@ -1,11 +1,9 @@
 ### New
 
-- A link pasted while the app is still starting now stays in the field, so "Add to queue" works.
-- When the link is removed or changed, the old video below it disappears too.
+- Followed accounts can have a storage limit: the oldest videos then go to the trash. Off at first, under "Edit".
 
 ### Neu
 
-- Ein Link, der schon beim Start der App eingefügt wird, bleibt jetzt im Feld. „In die Warteschlange“ funktioniert damit sofort.
-- Wird der Link gelöscht oder geändert, verschwindet auch das alte Video darunter.
+- Abos können ein Speicherlimit haben: Die ältesten Videos kommen dann in den Papierkorb. Anfangs aus, unter „Bearbeiten“.
 
 <!-- end of news -->

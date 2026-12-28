@@ -545,3 +545,40 @@ fn the_finished_file_has_the_chosen_codec() {
         r.close();
     });
 }
+
+#[test]
+fn downloads_for_a_followed_account_say_so() {
+    let item = |sub: Option<&str>| {
+        let mut item = QueueItem::new(DownloadOptions::default(), Vec::new(), None, None);
+        item.followed = sub.map(str::to_string);
+        item.filepaths.push("/x/a.mp4".into());
+        item.status = Status::Completed;
+        item
+    };
+    assert_eq!(item(None).to_record().unwrap().followed, None);
+    // Also after a restart.
+    let saved = serde_json::to_vec(&item(Some("s")).to_saved()).unwrap();
+    let mut item = QueueItem::from_saved(serde_json::from_slice(&saved).unwrap()).unwrap();
+    assert_eq!(item.to_record().unwrap().followed.as_deref(), Some("s"));
+    item.reset();
+    assert_eq!(item.followed.as_deref(), Some("s"), "a retry is still for the account");
+}
+
+#[test]
+fn a_file_that_was_there_before_is_not_the_accounts() {
+    run(async {
+        let r = rig("existing", None, 12);
+        let id = r.add("a");
+        {
+            let mut g = r.queue.lock();
+            let item = g.items.get_mut(&id).unwrap();
+            item.followed = Some("s".into());
+            item.filepaths.push("/x/a.mp4".into());
+        }
+        r.queue.handle_line(&id, "[download] /x/a.mp4 has already been downloaded", &mut None);
+        r.finish_downloads();
+        r.wait_for(&id, "completed").await;
+        assert_eq!(r.queue.records()[0].followed, None);
+        r.close();
+    });
+}
