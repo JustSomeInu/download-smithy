@@ -6,7 +6,7 @@ const state = {
   mode: "simple",
   preset: "best",
   meta: null,
-  metaUrl: null,
+  metaUrl: null,         // URL the look-up (under way or done) is for
   clipUrl: null,         // URL the clip fields were filled in for
   picked: false,         // the playlist items field was written by the picker
   fetchedItems: "",      // playlist items the fetched list was limited to
@@ -661,7 +661,7 @@ async function fetchMeta() {
   if (multiUrls().length) { clearMeta(); updateDownloadButton(); return; } // queued as-is
   const seq = ++state.fetchSeq;
   state.meta = null;
-  state.metaUrl = null;
+  state.metaUrl = url;
   state.blockedUrl = null;
   resetFormats();
   updateDownloadButton();
@@ -686,7 +686,6 @@ async function fetchMeta() {
     if (seq !== state.fetchSeq) return;
     state.fetchedItems = opts.playlist_items || "";
     state.meta = meta;
-    state.metaUrl = url;
     renderMeta(meta);
     populateFormats(meta);
     renderClip(meta);
@@ -1077,15 +1076,9 @@ document.addEventListener("drop", (e) => {
 });
 $("url").addEventListener("input", () => {
   if ($("url").value.trim() !== state.metaUrl) {
-    state.meta = null;
-    state.blockedUrl = null;
-    show($("url-error"), false);
-    show($("url-report"), false);
+    // Also drops a look-up under way: its video no longer belongs to the field.
+    clearMeta();
     show($("enqueue-error"), false);
-    show($("clip"), false);
-    hidePicker();
-    showUrlWarnings([]);
-    resetFormats();
   }
   updateDownloadButton();
   schedulePreview();
@@ -1807,9 +1800,13 @@ const booted = (async () => {
   updateQueueChrome();
   updateDownloadButton();
   schedulePreview();
-  $("url").value = sessionStorage.getItem("links") || ""; // see "language"
+  // A link pasted while the app was starting stays, and is looked up again now
+  // that the settings (cookies, say) are known.
+  const early = $("url").value.trim() !== "";
+  if (!early) $("url").value = sessionStorage.getItem("links") || ""; // see "language"
   sessionStorage.removeItem("links");
   $("url").dispatchEvent(new Event("input"));
+  if (early) refetchIfNeeded();
   $("url").focus();
   try {
     await listen("window:focused", () => {
